@@ -186,12 +186,12 @@ scripts/
   - [x] Tests: valid script records expected action list; syntax error and bad-argument cases.
 - Done when: tests pass; `--check` prints the action plan for the example script.
 
-### Phase 3: Env vars, secrets, masking [STATUS: TODO]
+### Phase 3: Env vars, secrets, masking [STATUS: DONE]
 - Goal: `env` / `secret_env` work and secrets never leak.
 - Tasks:
-  - [ ] `env(name, default)` and `secret_env(name)`; missing var error names the variable and script line.
-  - [ ] Secret registry + `Redactor` applied to every output path (print, show, reporter, verbose logs).
-  - [ ] Unit tests: defaults, missing var, masking inside concatenated strings (`USER + ":" + PASS`).
+  - [x] `env(name, default)` and `secret_env(name)`; missing var error names the variable and script line.
+  - [x] Secret registry + `Redactor` applied to every output path (print, show, reporter, verbose logs).
+  - [x] Unit tests: defaults, missing var, masking inside concatenated strings (`USER + ":" + PASS`).
 - Done when: tests pass; a script that prints a secret shows `****`.
 
 ### Phase 4: DAP client core [STATUS: DONE]
