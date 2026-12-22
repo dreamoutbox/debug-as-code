@@ -5,6 +5,7 @@ use thiserror::Error;
 
 use crate::backend::BackendError;
 use crate::dap::DapError;
+use crate::http::HttpError;
 
 /// Errors returned by the live debug session engine.
 #[derive(Debug, Error)]
@@ -16,6 +17,10 @@ pub enum EngineError {
     /// Underlying DAP client error.
     #[error(transparent)]
     Dap(#[from] DapError),
+
+    /// HTTP / `curl` execution error.
+    #[error(transparent)]
+    Http(#[from] HttpError),
 
     /// Filesystem or process I/O error.
     #[error("engine I/O error: {0}")]

@@ -28,8 +28,14 @@ pub(crate) fn register_http_builtins(builder: &mut GlobalsBuilder) {
 
         let host = host_from_eval(eval)?;
         let id = host.allocate_request_id();
+        let live = host.with_live_session(|session| session.spawn_curl(&args.items))?;
         host.record(RecordedAction::Curl { args: args.items });
-        Ok(RequestValue::new(id))
+
+        let request = match live {
+            Some((handle, timeout)) => RequestValue::live(id, handle, timeout),
+            None => RequestValue::new(id),
+        };
+        Ok(request)
     }
 
     fn wait_http(
@@ -44,6 +50,7 @@ pub(crate) fn register_http_builtins(builder: &mut GlobalsBuilder) {
         };
 
         let host = host_from_eval(eval)?;
+        host.with_live_session(|session| session.wait_http(url, parsed_timeout))?;
         host.record(RecordedAction::WaitHttp {
             url: url.to_owned(),
             timeout: parsed_timeout,
@@ -54,6 +61,7 @@ pub(crate) fn register_http_builtins(builder: &mut GlobalsBuilder) {
     fn sleep(duration: &str, eval: &mut Evaluator<'_, '_, '_>) -> anyhow::Result<NoneType> {
         let parsed_duration = parse_duration(duration)?;
         let host = host_from_eval(eval)?;
+        host.with_live_session(|session| session.sleep(parsed_duration))?;
         host.record(RecordedAction::Sleep {
             duration: parsed_duration,
         });

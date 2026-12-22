@@ -1,4 +1,5 @@
 use std::fmt;
+use std::time::Duration;
 
 use allocative::Allocative;
 use starlark::any::ProvidesStaticType;
@@ -11,7 +12,9 @@ use starlark::values::NoSerialize;
 use starlark::values::StarlarkValue;
 use starlark::values::starlark_value;
 
+use crate::http::CurlHandle;
 use crate::script::RecordedAction;
+use crate::script::ScriptError;
 use crate::script::builtins::host_from_eval;
 use crate::script::values::ResponseValue;
 
@@ -19,13 +22,31 @@ use crate::script::values::ResponseValue;
 #[derive(Clone, Debug, ProvidesStaticType, NoSerialize, Allocative)]
 pub struct RequestValue {
     id: usize,
+    #[allocative(skip)]
+    handle: Option<CurlHandle>,
+    #[allocative(skip)]
+    timeout: Duration,
 }
 
 impl RequestValue {
-    /// Creates a new `RequestValue` identified by `id`.
+    /// Creates a stub `RequestValue` identified by `id` (used in check mode).
     #[must_use]
     pub fn new(id: usize) -> Self {
-        Self { id }
+        Self {
+            id,
+            handle: None,
+            timeout: Duration::ZERO,
+        }
+    }
+
+    /// Creates a live `RequestValue` backed by a spawned [`CurlHandle`].
+    #[must_use]
+    pub fn live(id: usize, handle: CurlHandle, timeout: Duration) -> Self {
+        Self {
+            id,
+            handle: Some(handle),
+            timeout,
+        }
     }
 }
 
@@ -52,7 +73,27 @@ fn request_methods(builder: &mut MethodsBuilder) {
         eval: &mut Evaluator<'_, '_, '_>,
     ) -> anyhow::Result<ResponseValue> {
         let host = host_from_eval(eval)?;
+        let response = match this.handle.as_ref() {
+            Some(handle) => {
+                // Block outside any RefCell borrow of DebugSession.
+                let curl_resp = handle.wait(this.timeout).map_err(|err| {
+                    host.mark_infra_error();
+                    let masked = host.vars().redactor().redact(&err.to_string());
+                    ScriptError::Evaluation(masked)
+                })?;
+                host.with_live_session(|session| {
+                    session.report_curl_response(&curl_resp);
+                    Ok(())
+                })?;
+                ResponseValue::new(
+                    i32::from(curl_resp.status),
+                    curl_resp.body,
+                    i64::try_from(curl_resp.duration_ms).unwrap_or(i64::MAX),
+                )
+            }
+            None => ResponseValue::stub(),
+        };
         host.record(RecordedAction::WaitRequest { id: this.id });
-        Ok(ResponseValue::stub())
+        Ok(response)
     }
 }

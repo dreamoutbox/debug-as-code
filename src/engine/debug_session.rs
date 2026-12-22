@@ -5,6 +5,7 @@ use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::thread;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -18,6 +19,10 @@ use crate::dap::TrafficSinkFn;
 use crate::dap::Variable;
 use crate::engine::EngineError;
 use crate::engine::StopInfo;
+use crate::http;
+use crate::http::CurlHandle;
+use crate::http::CurlResponse;
+use crate::http::HttpError;
 use crate::report::Reporter;
 use crate::script::BackendKind;
 use crate::script::BreakLocation;
@@ -39,6 +44,7 @@ pub struct DebugSession {
     adapter: Option<Box<dyn BackendAdapter>>,
     current_stop: Option<StopInfo>,
     last_return: Option<String>,
+    curl_handles: Vec<CurlHandle>,
     redactor: Redactor,
     reporter: Box<dyn Reporter>,
     verbose: bool,
@@ -54,6 +60,7 @@ impl fmt::Debug for DebugSession {
             .field("breakpoint_count", &self.breakpoints.len())
             .field("running", &self.client.is_some())
             .field("current_stop", &self.current_stop)
+            .field("curl_handle_count", &self.curl_handles.len())
             .field("verbose", &self.verbose)
             .finish()
     }
@@ -84,6 +91,7 @@ impl DebugSession {
             adapter: None,
             current_stop: None,
             last_return: None,
+            curl_handles: Vec::new(),
             redactor,
             reporter,
             verbose,
@@ -319,13 +327,54 @@ impl DebugSession {
         Ok(())
     }
 
+    /// Spawns a background `curl` request, tracks it for shutdown cleanup, and logs a redacted summary.
+    pub fn spawn_curl(&mut self, args: &[String]) -> Result<(CurlHandle, Duration), EngineError> {
+        let masked_args = self.redactor.redact(&args.join(" "));
+        self.reporter.on_info(&format!("CURL {masked_args}"));
+        let handle = CurlHandle::spawn(args)
+            .map_err(|err| EngineError::Http(redact_http_error(&self.redactor, err)))?;
+        // Cloning the handle shares the underlying Arc so shutdown can kill pending requests.
+        self.curl_handles.push(handle.clone());
+        Ok((handle, self.timeout))
+    }
+
+    /// Reports completion metadata for a finished `curl` request.
+    pub fn report_curl_response(&mut self, response: &CurlResponse) {
+        self.reporter.on_info(&format!(
+            "CURL status={} duration_ms={}",
+            response.status, response.duration_ms
+        ));
+    }
+
+    /// Polls `url` until an HTTP response is received or the timeout expires.
+    pub fn wait_http(
+        &mut self,
+        url: &str,
+        timeout_override: Option<Duration>,
+    ) -> Result<(), EngineError> {
+        let timeout = timeout_override.unwrap_or(self.timeout);
+        let masked_url = self.redactor.redact(url);
+        self.reporter.on_info(&format!("WAIT_HTTP {masked_url}"));
+        http::wait_http(url, timeout)
+            .map_err(|err| EngineError::Http(redact_http_error(&self.redactor, err)))
+    }
+
+    /// Pauses script execution for `duration`.
+    pub fn sleep(&mut self, duration: Duration) -> Result<(), EngineError> {
+        thread::sleep(duration);
+        Ok(())
+    }
+
     /// Emits a script `print()` line through the session reporter.
     pub fn print(&mut self, text: &str) {
         self.reporter.on_print(text);
     }
 
-    /// Disconnects from the adapter and clears live session state.
+    /// Kills any pending background `curl` processes, disconnects from the adapter, and clears live state.
     pub fn shutdown(&mut self) {
+        for handle in self.curl_handles.drain(..) {
+            handle.kill();
+        }
         if let Some(mut client) = self.client.take()
             && let Err(err) = client.disconnect(true)
         {
@@ -464,6 +513,20 @@ fn format_variable_value(
     }
     let children = client.variables(variable.variables_reference)?;
     format_children(client, &children, depth)
+}
+
+fn redact_http_error(redactor: &Redactor, err: HttpError) -> HttpError {
+    match err {
+        HttpError::CurlFailed { status, stderr } => HttpError::CurlFailed {
+            status,
+            stderr: redactor.redact(&stderr),
+        },
+        HttpError::InvalidStatus { raw } => HttpError::InvalidStatus {
+            raw: redactor.redact(&raw),
+        },
+        HttpError::ChildError(message) => HttpError::ChildError(redactor.redact(&message)),
+        other => other,
+    }
 }
 
 fn format_children(
