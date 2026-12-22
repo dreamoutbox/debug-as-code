@@ -204,14 +204,14 @@ scripts/
   - [x] Unit tests with an in-memory fake adapter.
 - Done when: fake-adapter tests pass for request/response correlation, events, and timeouts.
 
-### Phase 5: lldb backend + debugger builtins [STATUS: TODO]
+### Phase 5: lldb backend + debugger builtins [STATUS: DONE]
 - Goal: run a script end-to-end against a CLI Rust fixture using lldb-dap.
 - Tasks:
-  - [ ] `Backend::Lldb` launch config (program, args, env, cwd, Rust formatters via `rust-lldb` init commands).
-  - [ ] Replace stubs with real implementations: `target`, `run`, `breakpoint`, `wait_break`, `show`, `value`, `show_locals`, `step_*`, `last_return`, `resume`.
-  - [ ] `Stop` value type (`function`, `file`, `line`); `step_out` returns the return value.
-  - [ ] Text reporter: location (`file:line fn`), values, step results.
-  - [ ] `scripts/fixtures-build.sh`; integration test runs `tests/fixtures/simple/debug.dbac` and asserts transcript.
+  - [x] `Backend::Lldb` launch config (program, args, env, cwd, Rust formatters via `rust-lldb` init commands).
+  - [x] Replace stubs with real implementations: `target`, `run`, `breakpoint`, `wait_break`, `show`, `value`, `show_locals`, `step_*`, `last_return`, `resume`.
+  - [x] `Stop` value type (`function`, `file`, `line`); `step_out` returns the return value.
+  - [x] Text reporter: location (`file:line fn`), values, step results.
+  - [x] `scripts/fixtures-build.sh`; integration test runs `tests/fixtures/simple/debug.dbac` and asserts transcript.
 - Done when: integration test passes locally with lldb-dap; all prior tests still green.
 
 ### Phase 6: curl execution + web server flow [STATUS: TODO]
