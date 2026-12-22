@@ -10,12 +10,17 @@ use crate::cli::OutputFormat;
 #[command(
     name = "dbac",
     version,
-    about = "Run scripted debugging sessions over DAP using Starlark"
+    about = "Run scripted debugging sessions over DAP using Starlark",
+    after_help = "For AI agents, please read: dbac --help-ai"
 )]
 pub struct CliArgs {
     /// Path to the `.dbac` script file to run.
-    #[arg(value_name = "SCRIPT")]
-    pub script: PathBuf,
+    #[arg(value_name = "SCRIPT", required_unless_present = "help_ai")]
+    pub script: Option<PathBuf>,
+
+    /// Print the comprehensive AI agent guide in Markdown and exit.
+    #[arg(long)]
+    pub help_ai: bool,
 
     /// Parse and validate the script without launching a debugger.
     #[arg(long)]

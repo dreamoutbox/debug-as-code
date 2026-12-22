@@ -113,6 +113,7 @@ dbac [OPTIONS] <SCRIPT>
 | `--format <text\|json>` | Output format: human-readable transcript (`text`, default) or NDJSON events (`json`). |
 | `--verbose` | Dump raw DAP traffic to stderr (with registered secrets redacted). |
 | `--backend <lldb\|gdb>` | Override the `backend` declared in `target(...)`. |
+| `--help-ai` | Print the comprehensive AI agent guide in Markdown and exit. |
 
 ### Exit Codes
 
@@ -299,6 +300,8 @@ or Starlark highlighting in your editor:
 
 ## Further Reading
 
+- [docs/ai-guide.md](docs/ai-guide.md) - comprehensive guide and examples for
+  AI agents (also printed by `dbac --help-ai`).
 - [docs/backend-notes.md](docs/backend-notes.md) - verified `lldb-dap`,
   `gdb -i dap`, return-value extraction, and `starlark` notes.
 - [docs/adding-a-language.md](docs/adding-a-language.md) - guide to adding

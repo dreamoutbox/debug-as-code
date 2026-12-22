@@ -24,12 +24,38 @@ fn help_lists_expected_flags() {
     );
 
     let stdout = String::from_utf8_lossy(&output.stdout);
-    for flag in ["--format", "--verbose", "--backend", "--check"] {
+    for flag in ["--format", "--verbose", "--backend", "--check", "--help-ai"] {
         assert!(
             stdout.contains(flag),
             "dbac --help output missing expected flag {flag}; got:\n{stdout}"
         );
     }
+    assert!(
+        stdout.contains("dbac --help-ai"),
+        "dbac --help should direct AI agents to `dbac --help-ai`; got:\n{stdout}"
+    );
+}
+
+#[test]
+fn help_ai_prints_embedded_markdown_guide_and_exits_zero() {
+    let expected = fs::read_to_string("docs/ai-guide.md").expect("docs/ai-guide.md should exist");
+    let output = dbac_cmd()
+        .arg("--help-ai")
+        .output()
+        .expect("failed to execute dbac --help-ai");
+
+    assert!(
+        output.status.success(),
+        "dbac --help-ai should exit 0, got status {:?}, stderr: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        stdout, expected,
+        "dbac --help-ai output must match docs/ai-guide.md verbatim"
+    );
 }
 
 #[test]

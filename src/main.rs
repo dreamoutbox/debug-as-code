@@ -27,6 +27,7 @@ use dbac::vars::VarStore;
 
 const EXIT_SCRIPT_ERROR: u8 = 1;
 const EXIT_INFRA_ERROR: u8 = 2;
+const AI_GUIDE: &str = include_str!("../docs/ai-guide.md");
 
 fn main() -> ExitCode {
     tracing_subscriber::fmt()
@@ -44,11 +45,21 @@ fn main() -> ExitCode {
 }
 
 fn run(args: &CliArgs) -> Result<ExitCode> {
-    let source = fs::read_to_string(&args.script)
-        .with_context(|| format!("failed to read script '{}'", args.script.display()))?;
+    if args.help_ai {
+        print!("{AI_GUIDE}");
+        return Ok(ExitCode::SUCCESS);
+    }
+
+    let script_path = args
+        .script
+        .as_deref()
+        .ok_or_else(|| anyhow::anyhow!("missing script path"))?;
+
+    let source = fs::read_to_string(script_path)
+        .with_context(|| format!("failed to read script '{}'", script_path.display()))?;
 
     tracing::debug!(
-        script = %args.script.display(),
+        script = %script_path.display(),
         bytes = source.len(),
         check = args.check,
         verbose = args.verbose,
@@ -63,7 +74,14 @@ fn run(args: &CliArgs) -> Result<ExitCode> {
     let redactor = vars.redactor().clone();
 
     if args.check {
-        return run_check(args, &source, backend_override, vars, &redactor);
+        return run_check(
+            args,
+            script_path,
+            &source,
+            backend_override,
+            vars,
+            &redactor,
+        );
     }
 
     let interrupted = Arc::new(AtomicBool::new(false));
@@ -74,8 +92,7 @@ fn run(args: &CliArgs) -> Result<ExitCode> {
         tracing::warn!(%err, "failed to install Ctrl-C handler");
     }
 
-    let script_dir = args
-        .script
+    let script_dir = script_path
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."))
@@ -90,7 +107,7 @@ fn run(args: &CliArgs) -> Result<ExitCode> {
     )
     .with_interrupted_flag(Arc::clone(&interrupted));
 
-    let result = run_script(&args.script, &source, vars, backend_override, session);
+    let result = run_script(script_path, &source, vars, backend_override, session);
     if interrupted.load(Ordering::SeqCst) {
         eprintln!("interrupted by Ctrl-C");
         return Ok(ExitCode::from(EXIT_INFRA_ERROR));
@@ -113,12 +130,13 @@ fn run(args: &CliArgs) -> Result<ExitCode> {
 
 fn run_check(
     args: &CliArgs,
+    script_path: &Path,
     source: &str,
     backend_override: Option<BackendKind>,
     vars: VarStore,
     redactor: &Redactor,
 ) -> Result<ExitCode> {
-    match check_script_with_vars(&args.script, source, backend_override, vars) {
+    match check_script_with_vars(script_path, source, backend_override, vars) {
         Ok(actions) => {
             match args.format {
                 OutputFormat::Text => {
