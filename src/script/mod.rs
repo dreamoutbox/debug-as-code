@@ -26,6 +26,7 @@ pub use evaluate::check_script;
 pub use evaluate::check_script_with_backend;
 pub use evaluate::check_script_with_vars;
 pub use evaluate::eval_with_vars;
+pub use evaluate::run_script;
 pub use host_mode::HostMode;
 pub use recorded_action::RecordedAction;
 pub(crate) use redacting_print_handler::RedactingPrintHandler;

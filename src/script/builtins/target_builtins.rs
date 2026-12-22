@@ -37,26 +37,30 @@ pub(crate) fn register_target_builtins(builder: &mut GlobalsBuilder) {
         let host = host_from_eval(eval)?;
         let effective_backend = host.backend_override().unwrap_or(parsed_backend);
         let env_map: BTreeMap<String, String> = env.entries.into_iter().collect();
-
-        host.record(RecordedAction::Target(TargetSpec {
+        let spec = TargetSpec {
             program: program.to_owned(),
             args: args.items,
             env: env_map,
             cwd: cwd_owned,
             backend: effective_backend,
             timeout: parsed_timeout,
-        }));
+        };
+
+        host.with_live_session(|session| session.set_target(spec.clone()))?;
+        host.record(RecordedAction::Target(spec));
         Ok(NoneType)
     }
 
     fn run(eval: &mut Evaluator<'_, '_, '_>) -> anyhow::Result<NoneType> {
         let host = host_from_eval(eval)?;
+        host.with_live_session(|session| session.run())?;
         host.record(RecordedAction::Run);
         Ok(NoneType)
     }
 
     fn resume(eval: &mut Evaluator<'_, '_, '_>) -> anyhow::Result<NoneType> {
         let host = host_from_eval(eval)?;
+        host.with_live_session(|session| session.resume())?;
         host.record(RecordedAction::Resume);
         Ok(NoneType)
     }

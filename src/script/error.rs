@@ -33,4 +33,8 @@ pub enum ScriptError {
     /// Environment variable resolution error.
     #[error(transparent)]
     Vars(#[from] VarsError),
+
+    /// Debugger backend, DAP transport, or runtime infrastructure error.
+    #[error("{0}")]
+    Infra(String),
 }
