@@ -240,13 +240,13 @@ scripts/
   - [x] Map Starlark errors and `expect` failures to exit code 1 with script line; infra errors to 2; Ctrl-C cleanup.
 - Done when: tests cover timeout, assertion failure, debuggee crash, and json output schema.
 
-### Phase 9: Docs + examples [STATUS: TODO]
+### Phase 9: Docs + examples [STATUS: DONE]
 - Goal: users can write scripts without reading source.
 - Tasks:
-  - [ ] `README.md`: install, quickstart, full builtin reference, "differences from Python" section.
-  - [ ] `examples/`: CLI app, web API login with env token, loop example.
-  - [ ] Editor tip: map `*.dbac` to Python/Starlark syntax highlighting.
-  - [ ] `docs/adding-a-language.md`: how to add a backend (Go/dlv, JS/js-debug, C++).
+  - [x] `README.md`: install, quickstart, full builtin reference, "differences from Python" section.
+  - [x] `examples/`: CLI app, web API login with env token, loop example.
+  - [x] Editor tip: map `*.dbac` to Python/Starlark syntax highlighting.
+  - [x] `docs/adding-a-language.md`: how to add a backend (Go/dlv, JS/js-debug, C++).
 - Done when: every example runs successfully via `scripts/test.sh`.
 
 ### Phase 10 (future): Additional languages [STATUS: TODO]
