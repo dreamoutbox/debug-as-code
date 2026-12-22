@@ -214,14 +214,14 @@ scripts/
   - [x] `scripts/fixtures-build.sh`; integration test runs `tests/fixtures/simple/debug.dbac` and asserts transcript.
 - Done when: integration test passes locally with lldb-dap; all prior tests still green.
 
-### Phase 6: curl execution + web server flow [STATUS: TODO]
+### Phase 6: curl execution + web server flow [STATUS: DONE]
 - Goal: trigger breakpoints in a running web server via scripted curl.
 - Tasks:
-  - [ ] Background curl runner (spawn `curl` with list args, capture status via `-w`, body, duration).
-  - [ ] `Request` value with `.wait()`; `Response` value with `status`, `body`, `duration_ms`.
-  - [ ] `wait_http(url)` readiness poll; `sleep(duration)`; `expect(cond, message)`.
-  - [ ] Ensure curl is not blocked by a stopped debuggee: engine keeps processing DAP events while curl runs.
-  - [ ] Fixture: small axum server with an auth handler; integration test: curl with `secret_env` password hits breakpoint, inspects args, resumes, expects 200.
+  - [x] Background curl runner (spawn `curl` with list args, capture status via `-w`, body, duration).
+  - [x] `Request` value with `.wait()`; `Response` value with `status`, `body`, `duration_ms`.
+  - [x] `wait_http(url)` readiness poll; `sleep(duration)`; `expect(cond, message)`.
+  - [x] Ensure curl is not blocked by a stopped debuggee: engine keeps processing DAP events while curl runs.
+  - [x] Fixture: small axum server with an auth handler; integration test: curl with `secret_env` password hits breakpoint, inspects args, resumes, expects 200.
 - Done when: web-server integration test passes; secret password never appears in output.
 
 ### Phase 7: gdb backend [STATUS: TODO]
