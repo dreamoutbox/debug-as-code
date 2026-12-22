@@ -1,5 +1,6 @@
 use crate::backend::BackendAdapter;
 use crate::backend::BackendError;
+use crate::backend::GdbAdapter;
 use crate::backend::LldbAdapter;
 use crate::script::BackendKind;
 
@@ -7,6 +8,6 @@ use crate::script::BackendKind;
 pub fn adapter_for(kind: BackendKind) -> Result<Box<dyn BackendAdapter>, BackendError> {
     match kind {
         BackendKind::Lldb => Ok(Box::new(LldbAdapter::new())),
-        BackendKind::Gdb => Err(BackendError::UnsupportedBackend(kind)),
+        BackendKind::Gdb => Ok(Box::new(GdbAdapter::new())),
     }
 }

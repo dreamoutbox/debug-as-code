@@ -25,7 +25,7 @@ target(
     timeout = "15s",
 )
 
-breakpoint(function = "verify_login")
+breakpoint(function = "web_server::verify_login")
 
 run()
 wait_http(BASE + "/health")
@@ -86,7 +86,7 @@ fn dbac_cmd() -> Command {
     Command::new(env!("CARGO_BIN_EXE_dbac"))
 }
 
-fn run_web_flow(label: &str, verbose: bool) -> (process::Output, String, String) {
+fn run_web_flow(label: &str, backend: &str, verbose: bool) -> (process::Output, String, String) {
     let binary = ensure_web_server_fixture_built();
     let port = free_ephemeral_port();
     let base_url = format!("http://127.0.0.1:{port}");
@@ -97,6 +97,7 @@ fn run_web_flow(label: &str, verbose: bool) -> (process::Output, String, String)
     if verbose {
         cmd.arg("--verbose");
     }
+    cmd.args(["--backend", backend]);
     let output = cmd
         .arg(&script_path)
         .env("NO_PROXY", "127.0.0.1,localhost")
@@ -115,9 +116,7 @@ fn run_web_flow(label: &str, verbose: bool) -> (process::Output, String, String)
     (output, stdout, stderr)
 }
 
-#[test]
-fn web_server_background_curl_breakpoint_and_secret_redaction() {
-    let (output, stdout, stderr) = run_web_flow("web_flow", false);
+fn assert_web_flow_succeeded(output: &process::Output, stdout: &str, stderr: &str, verbose: bool) {
     assert!(
         output.status.success(),
         "dbac exited with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
@@ -136,6 +135,12 @@ fn web_server_background_curl_breakpoint_and_secret_redaction() {
         stdout.contains("login ok: 200"),
         "expected login response status 200 in stdout:\n{stdout}"
     );
+    if verbose {
+        assert!(
+            stderr.contains("[dap]") && stderr.contains("initialize"),
+            "expected verbose DAP traffic in stderr:\n{stderr}"
+        );
+    }
     assert!(
         !stdout.contains(TEST_SECRET),
         "secret leaked in stdout:\n{stdout}"
@@ -147,34 +152,27 @@ fn web_server_background_curl_breakpoint_and_secret_redaction() {
 }
 
 #[test]
-fn web_server_verbose_does_not_leak_secret_in_stdout_or_stderr() {
-    let (output, stdout, stderr) = run_web_flow("web_flow_verbose", true);
-    assert!(
-        output.status.success(),
-        "dbac --verbose exited with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
-        output.status
-    );
+fn web_server_background_curl_breakpoint_and_secret_redaction() {
+    let (output, stdout, stderr) = run_web_flow("web_flow_lldb", "lldb", false);
+    assert_web_flow_succeeded(&output, &stdout, &stderr, false);
+}
 
-    assert!(
-        stdout.contains("username = \"admin\""),
-        "expected username local in stdout:\n{stdout}"
-    );
-    assert!(
-        stdout.contains("verify_login"),
-        "expected verify_login stop in stdout:\n{stdout}"
-    );
-    assert!(
-        stderr.contains("[dap]") && stderr.contains("initialize"),
-        "expected verbose DAP traffic in stderr:\n{stderr}"
-    );
-    assert!(
-        !stdout.contains(TEST_SECRET),
-        "secret leaked in verbose stdout:\n{stdout}"
-    );
-    assert!(
-        !stderr.contains(TEST_SECRET),
-        "secret leaked in verbose stderr:\n{stderr}"
-    );
+#[test]
+fn web_server_verbose_does_not_leak_secret_in_stdout_or_stderr() {
+    let (output, stdout, stderr) = run_web_flow("web_flow_lldb_verbose", "lldb", true);
+    assert_web_flow_succeeded(&output, &stdout, &stderr, true);
+}
+
+#[test]
+fn web_server_gdb_background_curl_breakpoint_and_secret_redaction() {
+    let (output, stdout, stderr) = run_web_flow("web_flow_gdb", "gdb", false);
+    assert_web_flow_succeeded(&output, &stdout, &stderr, false);
+}
+
+#[test]
+fn web_server_gdb_verbose_does_not_leak_secret_in_stdout_or_stderr() {
+    let (output, stdout, stderr) = run_web_flow("web_flow_gdb_verbose", "gdb", true);
+    assert_web_flow_succeeded(&output, &stdout, &stderr, true);
 }
 
 #[test]

@@ -28,4 +28,8 @@ pub enum BackendError {
     /// Target executable or working directory is invalid.
     #[error("invalid target path '{}': {reason}", path.display())]
     InvalidTarget { path: PathBuf, reason: String },
+
+    /// Adapter reported no active threads when resuming after startup.
+    #[error("debugger reported no active threads")]
+    NoActiveThread,
 }

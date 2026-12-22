@@ -1,7 +1,7 @@
 target("./target/debug/simple", backend = "lldb", timeout = "15s")
 
 breakpoint("src/main.rs:27")
-breakpoint(function = "compute_score")
+breakpoint(function = "simple::compute_score")
 
 run()
 
