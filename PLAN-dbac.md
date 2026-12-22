@@ -176,14 +176,14 @@ scripts/
   - [x] Baseline tests: `dbac --help` and missing-file error.
 - Done when: `scripts/build.sh` and `scripts/test.sh` pass; `dbac missing.dbac` exits 2 with a clear message.
 
-### Phase 2: Starlark host + script validation [STATUS: TODO]
+### Phase 2: Starlark host + script validation [STATUS: DONE]
 - Goal: load and evaluate scripts with the full builtin API stubbed, so syntax and API usage can be checked without a debugger.
 - Tasks:
-  - [ ] Starlark globals with every v1 builtin registered (signatures + keyword args), backed by a recording stub.
-  - [ ] Enums for closed sets: `BackendKind` (Lldb, Gdb), `StepKind` (Over, Into, Out), `BreakLocation` (FileLine, Function).
-  - [ ] Argument validation: `"file:line"` format, duration strings, unknown backend -> clear error with script line.
-  - [ ] `dbac --check script.dbac`: parse + evaluate against stubs, report the planned actions.
-  - [ ] Tests: valid script records expected action list; syntax error and bad-argument cases.
+  - [x] Starlark globals with every v1 builtin registered (signatures + keyword args), backed by a recording stub.
+  - [x] Enums for closed sets: `BackendKind` (Lldb, Gdb), `StepKind` (Over, Into, Out), `BreakLocation` (FileLine, Function).
+  - [x] Argument validation: `"file:line"` format, duration strings, unknown backend -> clear error with script line.
+  - [x] `dbac --check script.dbac`: parse + evaluate against stubs, report the planned actions.
+  - [x] Tests: valid script records expected action list; syntax error and bad-argument cases.
 - Done when: tests pass; `--check` prints the action plan for the example script.
 
 ### Phase 3: Env vars, secrets, masking [STATUS: TODO]
@@ -194,14 +194,14 @@ scripts/
   - [ ] Unit tests: defaults, missing var, masking inside concatenated strings (`USER + ":" + PASS`).
 - Done when: tests pass; a script that prints a secret shows `****`.
 
-### Phase 4: DAP client core [STATUS: TODO]
+### Phase 4: DAP client core [STATUS: DONE]
 - Goal: a typed, backend-agnostic DAP client over stdio.
 - Tasks:
-  - [ ] Transport: `Content-Length` framing, reader thread, request seq correlation.
-  - [ ] Typed requests/responses/events used by v1 only: initialize, launch, setBreakpoints, setFunctionBreakpoints, configurationDone, threads, stackTrace, scopes, variables, evaluate, next, stepIn, stepOut, continue, disconnect; events stopped, output, exited, terminated.
-  - [ ] Event queue with timeout-based `wait_for_stopped`.
-  - [ ] `--verbose` logs raw DAP traffic (with redaction).
-  - [ ] Unit tests with an in-memory fake adapter.
+  - [x] Transport: `Content-Length` framing, reader thread, request seq correlation.
+  - [x] Typed requests/responses/events used by v1 only: initialize, launch, setBreakpoints, setFunctionBreakpoints, configurationDone, threads, stackTrace, scopes, variables, evaluate, next, stepIn, stepOut, continue, disconnect; events stopped, output, exited, terminated.
+  - [x] Event queue with timeout-based `wait_for_stopped`.
+  - [x] `--verbose` logs raw DAP traffic (with redaction).
+  - [x] Unit tests with an in-memory fake adapter.
 - Done when: fake-adapter tests pass for request/response correlation, events, and timeouts.
 
 ### Phase 5: lldb backend + debugger builtins [STATUS: TODO]
