@@ -1,0 +1,46 @@
+# End-to-end CLI debugging example against tests/fixtures/simple.
+#
+# Build fixtures first:
+#   ./scripts/fixtures-build.sh
+# Run from the repository root (or any working directory):
+#   dbac examples/cli_simple.dbac
+# Override the backend if desired:
+#   dbac --backend gdb examples/cli_simple.dbac
+
+target(
+    "../tests/fixtures/simple/target/debug/simple",
+    backend = "lldb",
+    timeout = "15s",
+)
+
+breakpoint("../tests/fixtures/simple/src/main.rs:27")
+breakpoint(function = "simple::compute_score")
+
+run()
+
+stop = wait_break("../tests/fixtures/simple/src/main.rs:27")
+print("stopped at:", stop.function, stop.file, stop.line)
+
+show("user.name")
+show("token")
+show("greeting")
+show("tags")
+note_val = value("note")
+print("note value:", note_val)
+show_locals()
+
+step_into()
+step_over()
+
+compute_stop = wait_break()
+print("compute stop:", compute_stop.function, compute_stop.line)
+
+score_ret = step_out()
+print("compute_score returned:", score_ret)
+prev = last_return()
+print("last_return:", prev)
+
+verify_ret = step_out()
+print("verify_user returned:", verify_ret)
+
+resume()

@@ -1,0 +1,176 @@
+use std::net::TcpListener;
+use std::path::Path;
+use std::process::Command;
+use std::process::Output;
+
+const EXAMPLE_SECRET: &str = "examples-test-secret-77";
+
+fn ensure_fixture_built(name: &str) {
+    let binary_path = format!("tests/fixtures/{name}/target/debug/{name}");
+    if Path::new(&binary_path).is_file() {
+        return;
+    }
+    let manifest_path = format!("tests/fixtures/{name}/Cargo.toml");
+    let status = Command::new("cargo")
+        .args(["build", "--manifest-path", &manifest_path])
+        .status()
+        .expect("failed to invoke cargo build for fixture");
+    assert!(
+        status.success(),
+        "building {manifest_path} failed with status {status:?}"
+    );
+}
+
+fn free_ephemeral_port() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("failed to bind ephemeral port");
+    let port = listener
+        .local_addr()
+        .expect("listener should have local address")
+        .port();
+    drop(listener);
+    port
+}
+
+fn dbac_cmd() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_dbac"))
+}
+
+fn run_web_example(script_path: &str) -> (Output, String, String) {
+    ensure_fixture_built("web_server");
+    let port = free_ephemeral_port();
+    let base_url = format!("http://127.0.0.1:{port}");
+
+    let output = dbac_cmd()
+        .arg(script_path)
+        .env("NO_PROXY", "127.0.0.1,localhost")
+        .env("no_proxy", "127.0.0.1,localhost")
+        .env("PORT", port.to_string())
+        .env("BASE_URL", &base_url)
+        .env("API_PASSWORD", EXAMPLE_SECRET)
+        .output()
+        .expect("failed to execute dbac against web example");
+
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    (output, stdout, stderr)
+}
+
+#[test]
+fn examples_pass_check_mode() {
+    for script in [
+        "examples/cli_simple.dbac",
+        "examples/web_login.dbac",
+        "examples/web_loop.dbac",
+    ] {
+        let output = dbac_cmd()
+            .args(["--check", script])
+            .output()
+            .expect("failed to execute dbac --check");
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success(),
+            "dbac --check {script} exited with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
+            output.status
+        );
+    }
+}
+
+#[test]
+fn example_cli_simple_runs_end_to_end() {
+    ensure_fixture_built("simple");
+
+    let output = dbac_cmd()
+        .arg("examples/cli_simple.dbac")
+        .output()
+        .expect("failed to execute examples/cli_simple.dbac");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "examples/cli_simple.dbac exited with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
+        output.status
+    );
+    assert!(
+        stdout.contains("compute_score returned: 35"),
+        "expected compute_score return value 35 in stdout:\n{stdout}"
+    );
+    assert!(
+        stdout.contains("last_return: 35"),
+        "expected last_return 35 in stdout:\n{stdout}"
+    );
+    assert!(
+        stdout.contains("allowed") && stdout.contains("score") && stdout.contains("reason"),
+        "expected AuthResult fields in stdout:\n{stdout}"
+    );
+    assert!(
+        stdout.contains("hello alice (level-3, tags=3)"),
+        "expected AuthResult reason string in stdout:\n{stdout}"
+    );
+    assert!(
+        stdout.contains("RESUME"),
+        "expected RESUME event in stdout:\n{stdout}"
+    );
+}
+
+#[test]
+fn example_web_login_runs_end_to_end() {
+    let (output, stdout, stderr) = run_web_example("examples/web_login.dbac");
+    assert!(
+        output.status.success(),
+        "examples/web_login.dbac exited with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
+        output.status
+    );
+    assert!(
+        stdout.contains("username = \"admin\""),
+        "expected username local in stdout:\n{stdout}"
+    );
+    assert!(
+        stdout.contains("verify_login"),
+        "expected verify_login stop in stdout:\n{stdout}"
+    );
+    assert!(
+        stdout.contains("login status: 200"),
+        "expected login status 200 in stdout:\n{stdout}"
+    );
+    assert!(
+        !stdout.contains(EXAMPLE_SECRET),
+        "secret leaked in stdout:\n{stdout}"
+    );
+    assert!(
+        !stderr.contains(EXAMPLE_SECRET),
+        "secret leaked in stderr:\n{stderr}"
+    );
+}
+
+#[test]
+fn example_web_loop_runs_end_to_end() {
+    let (output, stdout, stderr) = run_web_example("examples/web_loop.dbac");
+    assert!(
+        output.status.success(),
+        "examples/web_loop.dbac exited with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
+        output.status
+    );
+    for iteration in 1..=3 {
+        let marker = format!("iteration {iteration} status: 200");
+        assert!(
+            stdout.contains(&marker),
+            "expected '{marker}' in stdout:\n{stdout}"
+        );
+    }
+    let username_hits = stdout.matches("username = \"admin\"").count();
+    assert_eq!(
+        username_hits, 3,
+        "expected 3 username inspections across loop iterations, got {username_hits}:\n{stdout}"
+    );
+    assert!(
+        !stdout.contains(EXAMPLE_SECRET),
+        "secret leaked in stdout:\n{stdout}"
+    );
+    assert!(
+        !stderr.contains(EXAMPLE_SECRET),
+        "secret leaked in stderr:\n{stderr}"
+    );
+}
