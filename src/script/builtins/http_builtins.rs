@@ -1,0 +1,62 @@
+use starlark::environment::GlobalsBuilder;
+use starlark::eval::Evaluator;
+use starlark::starlark_module;
+use starlark::values::list::UnpackList;
+use starlark::values::none::NoneOr;
+use starlark::values::none::NoneType;
+
+use crate::script::RecordedAction;
+use crate::script::ScriptError;
+use crate::script::builtins::context::host_from_eval;
+use crate::script::builtins::context::require_non_empty;
+use crate::script::parse_duration;
+use crate::script::values::RequestValue;
+
+#[starlark_module]
+pub(crate) fn register_http_builtins(builder: &mut GlobalsBuilder) {
+    fn curl(
+        args: UnpackList<String>,
+        eval: &mut Evaluator<'_, '_, '_>,
+    ) -> anyhow::Result<RequestValue> {
+        if args.items.is_empty() {
+            return Err(ScriptError::InvalidArgument {
+                builtin: "curl",
+                message: "args list must not be empty".to_owned(),
+            }
+            .into());
+        }
+
+        let host = host_from_eval(eval)?;
+        let id = host.allocate_request_id();
+        host.record(RecordedAction::Curl { args: args.items });
+        Ok(RequestValue::new(id))
+    }
+
+    fn wait_http(
+        url: &str,
+        #[starlark(default = NoneOr::None)] timeout: NoneOr<&str>,
+        eval: &mut Evaluator<'_, '_, '_>,
+    ) -> anyhow::Result<NoneType> {
+        require_non_empty("wait_http", "url", url)?;
+        let parsed_timeout = match timeout.into_option() {
+            Some(raw) => Some(parse_duration(raw)?),
+            None => None,
+        };
+
+        let host = host_from_eval(eval)?;
+        host.record(RecordedAction::WaitHttp {
+            url: url.to_owned(),
+            timeout: parsed_timeout,
+        });
+        Ok(NoneType)
+    }
+
+    fn sleep(duration: &str, eval: &mut Evaluator<'_, '_, '_>) -> anyhow::Result<NoneType> {
+        let parsed_duration = parse_duration(duration)?;
+        let host = host_from_eval(eval)?;
+        host.record(RecordedAction::Sleep {
+            duration: parsed_duration,
+        });
+        Ok(NoneType)
+    }
+}

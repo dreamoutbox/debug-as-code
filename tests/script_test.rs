@@ -1,0 +1,421 @@
+use std::collections::BTreeMap;
+use std::env;
+use std::fs;
+use std::path::Path;
+use std::process;
+use std::process::Command;
+use std::time::Duration;
+use std::time::SystemTime;
+use std::time::UNIX_EPOCH;
+
+use dbac::script::BackendKind;
+use dbac::script::BreakLocation;
+use dbac::script::RecordedAction;
+use dbac::script::StepKind;
+use dbac::script::TargetSpec;
+use dbac::script::check_script;
+use dbac::script::check_script_with_backend;
+
+const EXAMPLE_SCRIPT: &str = r#"
+USER = "admin"
+PASS = secret_env("API_PASSWORD")
+BASE = env("BASE_URL", default = "http://localhost:8080")
+
+target(
+    "./target/debug/my-server",
+    args = ["--port", "8080"],
+    env = {"RUST_LOG": "debug"},
+    backend = "lldb",
+    timeout = "30s",
+)
+
+breakpoint("src/auth.rs:42")
+breakpoint(function = "my_server::auth::verify_password")
+
+run()
+wait_http(BASE + "/health")
+sleep("250ms")
+
+login = curl(["-X", "POST", BASE + "/login", "-u", USER + ":" + PASS,
+              "-d", '{"remember": true}'])
+
+stop = wait_break("src/auth.rs:42")
+print(stop.function, stop.file, stop.line)
+
+show("username")
+roles = value("user.roles")
+print("roles:", roles)
+show_locals()
+
+step_over()
+step_into()
+ret = step_out()
+print("verify_password returned", ret)
+prev = last_return()
+print("last return:", prev)
+
+resume()
+
+resp = login.wait()
+expect(resp.status == 200, "login should succeed")
+expect("token" in resp.body)
+
+for i in range(2):
+    curl(["-X", "GET", BASE + "/ping/" + str(i)])
+    wait_break("src/auth.rs:42")
+    show("attempts")
+    resume()
+"#;
+
+fn dbac_cmd() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_dbac"))
+}
+
+fn temp_script_path(label: &str) -> std::path::PathBuf {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock before unix epoch")
+        .as_nanos();
+    env::temp_dir().join(format!("dbac_{label}_{}_{nanos}.dbac", process::id()))
+}
+
+#[test]
+fn full_example_script_records_expected_actions_in_order() {
+    let actions = check_script(Path::new("debug-login.dbac"), EXAMPLE_SCRIPT)
+        .expect("example script should validate cleanly");
+
+    let expected_env = BTreeMap::from([("RUST_LOG".to_owned(), "debug".to_owned())]);
+    let expected = vec![
+        RecordedAction::SecretEnv {
+            name: "API_PASSWORD".to_owned(),
+        },
+        RecordedAction::Env {
+            name: "BASE_URL".to_owned(),
+            default: Some("http://localhost:8080".to_owned()),
+        },
+        RecordedAction::Target(TargetSpec {
+            program: "./target/debug/my-server".to_owned(),
+            args: vec!["--port".to_owned(), "8080".to_owned()],
+            env: expected_env,
+            cwd: None,
+            backend: BackendKind::Lldb,
+            timeout: Duration::from_secs(30),
+        }),
+        RecordedAction::Breakpoint(BreakLocation::FileLine {
+            file: "src/auth.rs".to_owned(),
+            line: 42,
+        }),
+        RecordedAction::Breakpoint(BreakLocation::Function(
+            "my_server::auth::verify_password".to_owned(),
+        )),
+        RecordedAction::Run,
+        RecordedAction::WaitHttp {
+            url: "http://localhost:8080/health".to_owned(),
+            timeout: None,
+        },
+        RecordedAction::Sleep {
+            duration: Duration::from_millis(250),
+        },
+        RecordedAction::Curl {
+            args: vec![
+                "-X".to_owned(),
+                "POST".to_owned(),
+                "http://localhost:8080/login".to_owned(),
+                "-u".to_owned(),
+                "admin:****".to_owned(),
+                "-d".to_owned(),
+                r#"{"remember": true}"#.to_owned(),
+            ],
+        },
+        RecordedAction::WaitBreak {
+            location: Some(BreakLocation::FileLine {
+                file: "src/auth.rs".to_owned(),
+                line: 42,
+            }),
+            timeout: None,
+        },
+        RecordedAction::Show {
+            expr: "username".to_owned(),
+        },
+        RecordedAction::Value {
+            expr: "user.roles".to_owned(),
+        },
+        RecordedAction::ShowLocals,
+        RecordedAction::Step(StepKind::Over),
+        RecordedAction::Step(StepKind::Into),
+        RecordedAction::Step(StepKind::Out),
+        RecordedAction::LastReturn,
+        RecordedAction::Resume,
+        RecordedAction::WaitRequest { id: 0 },
+        RecordedAction::Expect {
+            condition: true,
+            message: "login should succeed".to_owned(),
+        },
+        RecordedAction::Expect {
+            condition: false,
+            message: String::new(),
+        },
+        RecordedAction::Curl {
+            args: vec![
+                "-X".to_owned(),
+                "GET".to_owned(),
+                "http://localhost:8080/ping/0".to_owned(),
+            ],
+        },
+        RecordedAction::WaitBreak {
+            location: Some(BreakLocation::FileLine {
+                file: "src/auth.rs".to_owned(),
+                line: 42,
+            }),
+            timeout: None,
+        },
+        RecordedAction::Show {
+            expr: "attempts".to_owned(),
+        },
+        RecordedAction::Resume,
+        RecordedAction::Curl {
+            args: vec![
+                "-X".to_owned(),
+                "GET".to_owned(),
+                "http://localhost:8080/ping/1".to_owned(),
+            ],
+        },
+        RecordedAction::WaitBreak {
+            location: Some(BreakLocation::FileLine {
+                file: "src/auth.rs".to_owned(),
+                line: 42,
+            }),
+            timeout: None,
+        },
+        RecordedAction::Show {
+            expr: "attempts".to_owned(),
+        },
+        RecordedAction::Resume,
+    ];
+
+    assert_eq!(actions, expected);
+}
+
+#[test]
+fn syntax_error_reports_line_number() {
+    let source = "run()\ndef :\n";
+    let err = check_script(Path::new("broken.dbac"), source)
+        .expect_err("invalid syntax on line 2 should fail to parse");
+    let message = err.to_string();
+    assert!(
+        message.contains("broken.dbac:2"),
+        "syntax error should mention file and line 2, got:\n{message}"
+    );
+}
+
+#[test]
+fn invalid_file_line_locations_return_errors() {
+    let cases = [
+        r#"breakpoint("src/main.rs")"#,
+        r#"breakpoint("src/main.rs:0")"#,
+        r#"breakpoint("src/main.rs:abc")"#,
+        r#"breakpoint(":10")"#,
+        r#"wait_break("missing_colon")"#,
+    ];
+    for script in cases {
+        let err = check_script(Path::new("loc.dbac"), script)
+            .expect_err(&format!("expected error for {script}"));
+        let message = err.to_string();
+        assert!(
+            message.contains("loc.dbac:1"),
+            "error should preserve script location, got:\n{message}"
+        );
+    }
+}
+
+#[test]
+fn breakpoint_requires_exactly_one_of_location_or_function() {
+    let err_neither = check_script(Path::new("bp.dbac"), "breakpoint()\n")
+        .expect_err("breakpoint() with no args should fail");
+    assert!(
+        err_neither.to_string().contains("location")
+            && err_neither.to_string().contains("function"),
+        "expected helpful error message, got: {err_neither}"
+    );
+
+    let err_both = check_script(
+        Path::new("bp.dbac"),
+        r#"breakpoint(location = "src/main.rs:1", function = "main")"#,
+    )
+    .expect_err("breakpoint() with both args should fail");
+    assert!(
+        err_both.to_string().contains("not both"),
+        "expected 'not both' message, got: {err_both}"
+    );
+}
+
+#[test]
+fn invalid_durations_return_errors() {
+    let cases = [
+        r#"sleep("abc")"#,
+        r#"sleep("0s")"#,
+        r#"sleep("-5ms")"#,
+        r#"target("./app", timeout = "0m")"#,
+        r#"wait_http("http://localhost:8080", timeout = "abc")"#,
+        r#"wait_break(timeout = "-1s")"#,
+    ];
+    for script in cases {
+        assert!(
+            check_script(Path::new("dur.dbac"), script).is_err(),
+            "expected duration error for {script}"
+        );
+    }
+}
+
+#[test]
+fn unknown_backend_returns_error_even_with_override() {
+    let script = r#"target("./app", backend = "windbg")"#;
+    let err =
+        check_script(Path::new("backend.dbac"), script).expect_err("unknown backend should fail");
+    let message = err.to_string();
+    assert!(
+        message.contains("windbg") && message.contains("lldb") && message.contains("gdb"),
+        "error should name unknown backend and valid options, got:\n{message}"
+    );
+
+    assert!(
+        check_script_with_backend(Path::new("backend.dbac"), script, Some(BackendKind::Gdb))
+            .is_err(),
+        "unknown backend in script must still be rejected with CLI override"
+    );
+}
+
+#[test]
+fn empty_curl_args_returns_error() {
+    let err = check_script(Path::new("curl.dbac"), "curl([])\n")
+        .expect_err("curl([]) should fail validation");
+    assert!(
+        err.to_string().contains("must not be empty"),
+        "unexpected error for curl([]): {err}"
+    );
+}
+
+#[test]
+fn backend_override_replaces_recorded_target_backend() {
+    let script = r#"target("./app", backend = "lldb")"#;
+    let actions =
+        check_script_with_backend(Path::new("override.dbac"), script, Some(BackendKind::Gdb))
+            .expect("override script should pass");
+
+    assert_eq!(
+        actions,
+        vec![RecordedAction::Target(TargetSpec {
+            program: "./app".to_owned(),
+            args: Vec::new(),
+            env: BTreeMap::new(),
+            cwd: None,
+            backend: BackendKind::Gdb,
+            timeout: Duration::from_secs(30),
+        })]
+    );
+}
+
+#[test]
+fn value_types_expose_expected_stub_attributes() {
+    let script = r#"
+stop = wait_break("src/lib.rs:9")
+expect(stop.file == "src/lib.rs", "stop.file mismatch")
+expect(stop.line == 9, "stop.line mismatch")
+expect(stop.function == "<stub>", "stop.function mismatch")
+
+resp = curl(["http://localhost:8080"]).wait()
+expect(resp.status == 200, "resp.status mismatch")
+expect(resp.body == "<stub:body>", "resp.body mismatch")
+expect(resp.duration_ms == 0, "resp.duration_ms mismatch")
+
+missing = env("NO_SUCH_VAR")
+expect(missing == "<env:NO_SUCH_VAR>", "env stub mismatch")
+"#;
+
+    let actions =
+        check_script(Path::new("values.dbac"), script).expect("value attribute script should pass");
+
+    for action in actions {
+        if let RecordedAction::Expect { condition, message } = action {
+            assert!(condition, "stub expectation failed: {message}");
+        }
+    }
+}
+
+#[test]
+fn cli_check_prints_action_plan_and_exits_zero() {
+    let script_path = temp_script_path("check_ok");
+    fs::write(&script_path, EXAMPLE_SCRIPT).expect("failed to write temp script");
+
+    let output = dbac_cmd()
+        .args(["--check", "--backend", "gdb"])
+        .arg(&script_path)
+        .output()
+        .expect("failed to execute dbac --check");
+
+    let _ = fs::remove_file(&script_path); // Best-effort cleanup of temporary test file.
+
+    assert!(
+        output.status.success(),
+        "dbac --check should exit 0, got {:?}, stderr: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let expected_snippets = [
+        "secret_env(API_PASSWORD)",
+        "env(BASE_URL, default=http://localhost:8080)",
+        "target(./target/debug/my-server, args=[\"--port\", \"8080\"], backend=gdb, timeout=30s",
+        "breakpoint(src/auth.rs:42)",
+        "breakpoint(function=my_server::auth::verify_password)",
+        "run()",
+        "wait_http(http://localhost:8080/health)",
+        "sleep(250ms)",
+        "wait_break(src/auth.rs:42)",
+        "show(username)",
+        "value(user.roles)",
+        "show_locals()",
+        "step_over()",
+        "step_into()",
+        "step_out()",
+        "last_return()",
+        "resume()",
+        "request[0].wait()",
+        "expect(true, \"login should succeed\")",
+    ];
+    for snippet in expected_snippets {
+        assert!(
+            stdout.contains(snippet),
+            "dbac --check stdout missing '{snippet}'; got:\n{stdout}"
+        );
+    }
+}
+
+#[test]
+fn cli_check_invalid_script_exits_one_with_error_message() {
+    let script_path = temp_script_path("check_bad");
+    fs::write(&script_path, "run()\nbreakpoint(\"bad\")\n").expect("failed to write temp script");
+
+    let output = dbac_cmd()
+        .arg("--check")
+        .arg(&script_path)
+        .output()
+        .expect("failed to execute dbac --check on invalid script");
+
+    let _ = fs::remove_file(&script_path); // Best-effort cleanup of temporary test file.
+
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "invalid script should exit 1, got {:?}, stderr: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("invalid breakpoint location") && stderr.contains(":2"),
+        "stderr should describe error with line number, got:\n{stderr}"
+    );
+}
