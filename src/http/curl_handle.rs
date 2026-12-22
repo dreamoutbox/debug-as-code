@@ -6,6 +6,7 @@ use std::process::Command;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::thread;
@@ -104,12 +105,28 @@ impl CurlHandle {
     ///
     /// Subsequent calls after a successful completion return a cached copy of the response.
     pub fn wait(&self, timeout: Duration) -> Result<CurlResponse, HttpError> {
+        self.wait_interruptible(timeout, None)
+    }
+
+    /// Waits for `curl` to exit up to `timeout`, aborting early and killing the child if
+    /// `interrupted` becomes `true`.
+    pub fn wait_interruptible(
+        &self,
+        timeout: Duration,
+        interrupted: Option<&AtomicBool>,
+    ) -> Result<CurlResponse, HttpError> {
         if let Some(cached) = self.cached_response()? {
             return Ok(cached);
         }
 
         let deadline = Instant::now() + timeout;
         let exit_status = loop {
+            if interrupted.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
+                self.kill();
+                let _ = self.collect_reader(&self.inner.stdout_reader); // Drain pipe after kill.
+                let _ = self.collect_reader(&self.inner.stderr_reader); // Drain pipe after kill.
+                return Err(HttpError::Interrupted);
+            }
             if let Some(status) = self.try_reap()? {
                 break status;
             }

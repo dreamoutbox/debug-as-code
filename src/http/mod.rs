@@ -13,3 +13,4 @@ pub use curl_handle::parse_curl_output;
 pub use curl_response::CurlResponse;
 pub use error::HttpError;
 pub use readiness::wait_http;
+pub use readiness::wait_http_interruptible;

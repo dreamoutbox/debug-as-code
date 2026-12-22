@@ -1,0 +1,112 @@
+use serde::Serialize;
+
+use crate::report::ReportVariable;
+use crate::vars::Redactor;
+
+/// Structured session event serialized by [`crate::report::JsonReporter`] as one NDJSON line.
+///
+/// Every variant carries an `"event"` discriminator tag in `snake_case`:
+/// `stop`, `show`, `locals`, `step`, `return_value`, `resume`, `print`, `info`,
+/// `error`, `stack_trace`, or `action` (used in `--check` mode).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum ReportEvent {
+    Stop {
+        file: String,
+        line: u32,
+        function: String,
+    },
+    Show {
+        expr: String,
+        value: String,
+    },
+    Locals {
+        variables: Vec<ReportVariable>,
+    },
+    Step {
+        kind: String,
+        file: String,
+        line: u32,
+        function: String,
+    },
+    ReturnValue {
+        value: String,
+    },
+    Resume,
+    Print {
+        text: String,
+    },
+    Info {
+        message: String,
+    },
+    Error {
+        message: String,
+    },
+    StackTrace {
+        frames: Vec<String>,
+    },
+    Action {
+        action: String,
+    },
+}
+
+impl ReportEvent {
+    /// Returns a copy of this event with every string field masked through `redactor`.
+    #[must_use]
+    pub fn redact(&self, redactor: &Redactor) -> Self {
+        match self {
+            Self::Stop {
+                file,
+                line,
+                function,
+            } => Self::Stop {
+                file: redactor.redact(file),
+                line: *line,
+                function: redactor.redact(function),
+            },
+            Self::Show { expr, value } => Self::Show {
+                expr: redactor.redact(expr),
+                value: redactor.redact(value),
+            },
+            Self::Locals { variables } => Self::Locals {
+                variables: variables
+                    .iter()
+                    .map(|var| ReportVariable {
+                        name: redactor.redact(&var.name),
+                        value: redactor.redact(&var.value),
+                    })
+                    .collect(),
+            },
+            Self::Step {
+                kind,
+                file,
+                line,
+                function,
+            } => Self::Step {
+                kind: redactor.redact(kind),
+                file: redactor.redact(file),
+                line: *line,
+                function: redactor.redact(function),
+            },
+            Self::ReturnValue { value } => Self::ReturnValue {
+                value: redactor.redact(value),
+            },
+            Self::Resume => Self::Resume,
+            Self::Print { text } => Self::Print {
+                text: redactor.redact(text),
+            },
+            Self::Info { message } => Self::Info {
+                message: redactor.redact(message),
+            },
+            Self::Error { message } => Self::Error {
+                message: redactor.redact(message),
+            },
+            Self::StackTrace { frames } => Self::StackTrace {
+                frames: frames.iter().map(|frame| redactor.redact(frame)).collect(),
+            },
+            Self::Action { action } => Self::Action {
+                action: redactor.redact(action),
+            },
+        }
+    }
+}

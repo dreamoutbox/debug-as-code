@@ -53,6 +53,10 @@ fn formats_all_events_and_redacts_secrets() {
     reporter.on_print("token=top-secret");
     reporter.on_info("connected");
     reporter.on_error("bad top-secret");
+    reporter.on_stack_trace(&[
+        "verify_user (src/main.rs:27)".to_owned(),
+        "main (token=top-secret)".to_owned(),
+    ]);
 
     let output = buffer.contents();
     assert!(
@@ -73,6 +77,9 @@ RESUME
 token=****
 connected
 ERROR bad ****
+STACK:
+  verify_user (src/main.rs:27)
+  main (token=****)
 ";
     assert_eq!(output, expected);
 }

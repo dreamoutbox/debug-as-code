@@ -5,6 +5,8 @@ use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::Duration;
 use std::time::Instant;
@@ -15,7 +17,10 @@ use crate::backend::adapter_for;
 use crate::backend::rustc_info;
 use crate::backend::variable_format;
 use crate::dap::DapClient;
+use crate::dap::DapError;
 use crate::dap::DapOptions;
+use crate::dap::StackFrame;
+use crate::dap::StoppedEvent;
 use crate::dap::TrafficSinkFn;
 use crate::dap::Variable;
 use crate::engine::EngineError;
@@ -32,6 +37,8 @@ use crate::script::TargetSpec;
 use crate::vars::Redactor;
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
+const INTERRUPT_POLL_INTERVAL: Duration = Duration::from_millis(50);
+const MAX_DIAGNOSTIC_FRAMES: u32 = 20;
 
 /// Coordinates a live debugger session, DAP client, backend adapter, and reporter.
 pub struct DebugSession {
@@ -45,6 +52,7 @@ pub struct DebugSession {
     current_stop: Option<StopInfo>,
     last_return: Option<String>,
     curl_handles: Vec<CurlHandle>,
+    interrupted: Arc<AtomicBool>,
     redactor: Redactor,
     reporter: Box<dyn Reporter>,
     verbose: bool,
@@ -92,10 +100,31 @@ impl DebugSession {
             current_stop: None,
             last_return: None,
             curl_handles: Vec::new(),
+            interrupted: Arc::new(AtomicBool::new(false)),
             redactor,
             reporter,
             verbose,
         }
+    }
+
+    /// Attaches a shared cancellation flag (for example set by a Ctrl-C handler).
+    #[must_use]
+    pub fn with_interrupted_flag(mut self, flag: Arc<AtomicBool>) -> Self {
+        self.interrupted = flag;
+        self
+    }
+
+    /// Returns a cloned handle to the shared cancellation flag.
+    #[must_use]
+    pub fn interrupted_flag(&self) -> Arc<AtomicBool> {
+        // Cloning the Arc shares the underlying AtomicBool across waits and signal handlers.
+        Arc::clone(&self.interrupted)
+    }
+
+    /// Returns `true` if cancellation has been requested.
+    #[must_use]
+    pub fn is_interrupted(&self) -> bool {
+        self.interrupted.load(Ordering::SeqCst)
     }
 
     /// Registers the target executable and launch options.
@@ -221,7 +250,19 @@ impl DebugSession {
                 });
             }
 
-            let stopped = self.client_mut()?.wait_for_stopped(remaining)?;
+            let stopped = match self.wait_for_stopped_interruptible(remaining) {
+                Ok(event) => event,
+                Err(EngineError::Dap(DapError::Timeout { .. })) => {
+                    let loc_label = location
+                        .map(ToString::to_string)
+                        .unwrap_or_else(|| "<any>".to_owned());
+                    return Err(EngineError::BreakpointTimeout {
+                        location: loc_label,
+                        timeout: total_timeout,
+                    });
+                }
+                Err(err) => return Err(err),
+            };
             let stop = self.fetch_stop_info(stopped.thread_id)?;
 
             if matches_stop(&stop, location, &self.script_dir) {
@@ -256,15 +297,7 @@ impl DebugSession {
     /// Collects and reports variables from the backend's local scopes for the current frame.
     pub fn show_locals(&mut self) -> Result<Vec<(String, String)>, EngineError> {
         let frame_id = self.require_stop()?.frame_id;
-        let locals = self.fetch_local_variables(frame_id)?;
-        let mut entries = Vec::with_capacity(locals.len());
-
-        let client = self.client.as_mut().ok_or(EngineError::SessionNotRunning)?;
-        for variable in &locals {
-            let formatted = variable_format::format_variable_value(client, variable, 0)?;
-            entries.push((variable.name.clone(), formatted));
-        }
-
+        let entries = self.collect_locals(frame_id)?;
         self.reporter.on_locals(&entries);
         Ok(entries)
     }
@@ -283,7 +316,7 @@ impl DebugSession {
         }
         self.current_stop = None;
 
-        let stopped = self.client_mut()?.wait_for_stopped(timeout)?;
+        let stopped = self.wait_for_stopped_interruptible(timeout)?;
         let stop = self.fetch_stop_info(stopped.thread_id)?;
         self.current_stop = Some(stop.clone());
         self.reporter
@@ -355,19 +388,58 @@ impl DebugSession {
         let timeout = timeout_override.unwrap_or(self.timeout);
         let masked_url = self.redactor.redact(url);
         self.reporter.on_info(&format!("WAIT_HTTP {masked_url}"));
-        http::wait_http(url, timeout)
-            .map_err(|err| EngineError::Http(redact_http_error(&self.redactor, err)))
+        let flag = Arc::clone(&self.interrupted);
+        http::wait_http_interruptible(url, timeout, Some(&flag)).map_err(|err| match err {
+            HttpError::Interrupted => EngineError::Interrupted,
+            other => EngineError::Http(redact_http_error(&self.redactor, other)),
+        })
     }
 
-    /// Pauses script execution for `duration`.
+    /// Pauses script execution for `duration`, waking promptly if interrupted.
     pub fn sleep(&mut self, duration: Duration) -> Result<(), EngineError> {
-        thread::sleep(duration);
-        Ok(())
+        let deadline = Instant::now() + duration;
+        loop {
+            if self.is_interrupted() {
+                return Err(EngineError::Interrupted);
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Ok(());
+            }
+            thread::sleep(remaining.min(INTERRUPT_POLL_INTERVAL));
+        }
     }
 
     /// Emits a script `print()` line through the session reporter.
     pub fn print(&mut self, text: &str) {
         self.reporter.on_print(text);
+    }
+
+    /// Emits stack trace and locals through the reporter if stopped and not interrupted.
+    ///
+    /// Best-effort: adapter query errors are logged and suppressed so the original failure
+    /// error is preserved.
+    pub fn dump_diagnostics(&mut self) {
+        if self.is_interrupted() {
+            return;
+        }
+        let Some(stop) = self.current_stop.clone() else {
+            return;
+        };
+
+        let frames = self.fetch_diagnostic_frames(stop.thread_id);
+        if !frames.is_empty() {
+            self.reporter.on_stack_trace(&frames);
+        }
+
+        match self.collect_locals(stop.frame_id) {
+            Ok(entries) => {
+                self.reporter.on_locals(&entries);
+            }
+            Err(err) => {
+                tracing::debug!(target: "engine", %err, "failed to collect locals for diagnostics");
+            }
+        }
     }
 
     /// Kills any pending background `curl` processes, disconnects from the adapter, and clears live state.
@@ -438,6 +510,57 @@ impl DebugSession {
         Ok(String::new())
     }
 
+    fn wait_for_stopped_interruptible(
+        &mut self,
+        timeout: Duration,
+    ) -> Result<StoppedEvent, EngineError> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            if self.is_interrupted() {
+                return Err(EngineError::Interrupted);
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(EngineError::Dap(DapError::Timeout {
+                    what: "event 'stopped'".to_owned(),
+                    duration: timeout,
+                }));
+            }
+            let slice = remaining.min(INTERRUPT_POLL_INTERVAL);
+            match self.client_mut()?.wait_for_stopped(slice) {
+                Ok(stopped) => return Ok(stopped),
+                Err(DapError::Timeout { .. }) => continue,
+                Err(err) => return Err(EngineError::Dap(err)),
+            }
+        }
+    }
+
+    fn fetch_diagnostic_frames(&mut self, thread_id: i64) -> Vec<String> {
+        let client = match self.client_mut() {
+            Ok(client) => client,
+            Err(_) => return Vec::new(),
+        };
+        match client.stack_trace(thread_id, Some(0), Some(MAX_DIAGNOSTIC_FRAMES)) {
+            Ok(frames) => frames.iter().map(format_stack_frame).collect(),
+            Err(err) => {
+                tracing::debug!(target: "engine", %err, "failed to fetch stack trace for diagnostics");
+                Vec::new()
+            }
+        }
+    }
+
+    fn collect_locals(&mut self, frame_id: i64) -> Result<Vec<(String, String)>, EngineError> {
+        let locals = self.fetch_local_variables(frame_id)?;
+        let mut entries = Vec::with_capacity(locals.len());
+
+        let client = self.client.as_mut().ok_or(EngineError::SessionNotRunning)?;
+        for variable in &locals {
+            let formatted = variable_format::format_variable_value(client, variable, 0)?;
+            entries.push((variable.name.clone(), formatted));
+        }
+        Ok(entries)
+    }
+
     fn fetch_local_variables(&mut self, frame_id: i64) -> Result<Vec<Variable>, EngineError> {
         let client = self.client.as_mut().ok_or(EngineError::SessionNotRunning)?;
         let adapter = self
@@ -494,6 +617,18 @@ fn matches_stop(stop: &StopInfo, location: Option<&BreakLocation>, script_dir: &
         BreakLocation::Function(name) => {
             stop.function == *name || stop.function.ends_with(&format!("::{name}"))
         }
+    }
+}
+
+fn format_stack_frame(frame: &StackFrame) -> String {
+    let source_path = frame
+        .source
+        .as_ref()
+        .and_then(|source| source.path.as_deref().or(source.name.as_deref()));
+    match source_path {
+        Some(path) if frame.line > 0 => format!("{} ({path}:{})", frame.name, frame.line),
+        Some(path) => format!("{} ({path})", frame.name),
+        None => frame.name.clone(),
     }
 }
 

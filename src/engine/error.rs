@@ -53,4 +53,8 @@ pub enum EngineError {
     /// Timed out waiting for a specific breakpoint location.
     #[error("timed out waiting for breakpoint '{location}' after {timeout:?}")]
     BreakpointTimeout { location: String, timeout: Duration },
+
+    /// Session execution was interrupted by Ctrl-C.
+    #[error("interrupted by Ctrl-C")]
+    Interrupted,
 }

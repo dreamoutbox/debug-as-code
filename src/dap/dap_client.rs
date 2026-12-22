@@ -48,6 +48,7 @@ type SharedWriter = Arc<Mutex<Box<dyn Write + Send>>>;
 
 const CLIENT_ID: &str = "dbac";
 const EVENT_INITIALIZED: &str = "initialized";
+const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Connects to a DAP adapter over stdio and exposes typed request/event methods.
 pub struct DapClient {
@@ -288,10 +289,11 @@ impl DapClient {
         Ok(())
     }
 
-    /// Disconnects from the debug adapter.
+    /// Disconnects from the debug adapter using a short bounded timeout so teardown cannot hang.
     pub fn disconnect(&mut self, terminate_debuggee: bool) -> Result<(), DapError> {
         let args = json!({ "terminateDebuggee": terminate_debuggee });
-        self.send_request("disconnect", Some(args))?;
+        let timeout = self.options.request_timeout.min(DISCONNECT_TIMEOUT);
+        self.send_request_with_timeout("disconnect", Some(args), timeout)?;
         Ok(())
     }
 
@@ -333,6 +335,15 @@ impl DapClient {
         command: &str,
         arguments: Option<Value>,
     ) -> Result<DapResponse, DapError> {
+        self.send_request_with_timeout(command, arguments, self.options.request_timeout)
+    }
+
+    fn send_request_with_timeout(
+        &mut self,
+        command: &str,
+        arguments: Option<Value>,
+        timeout: Duration,
+    ) -> Result<DapResponse, DapError> {
         let seq = self.next_seq.fetch_add(1, Ordering::Relaxed);
         let mut payload = Map::new();
         payload.insert("seq".to_string(), json!(seq));
@@ -360,13 +371,13 @@ impl DapClient {
             return Err(err);
         }
 
-        let response = match rx.recv_timeout(self.options.request_timeout) {
+        let response = match rx.recv_timeout(timeout) {
             Ok(result) => result?,
             Err(RecvTimeoutError::Timeout) => {
                 remove_pending(&self.pending, seq);
                 return Err(DapError::Timeout {
                     what: format!("response to '{command}'"),
-                    duration: self.options.request_timeout,
+                    duration: timeout,
                 });
             }
             Err(RecvTimeoutError::Disconnected) => return Err(DapError::ChannelClosed),

@@ -21,6 +21,16 @@ impl StepKind {
             Self::Out => "step_out",
         }
     }
+
+    /// Returns the short step direction label (`"over"`, `"into"`, or `"out"`).
+    #[must_use]
+    pub const fn direction(self) -> &'static str {
+        match self {
+            Self::Over => "over",
+            Self::Into => "into",
+            Self::Out => "out",
+        }
+    }
 }
 
 impl fmt::Display for StepKind {

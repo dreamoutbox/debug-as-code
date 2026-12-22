@@ -76,11 +76,14 @@ fn request_methods(builder: &mut MethodsBuilder) {
         let response = match this.handle.as_ref() {
             Some(handle) => {
                 // Block outside any RefCell borrow of DebugSession.
-                let curl_resp = handle.wait(this.timeout).map_err(|err| {
-                    host.mark_infra_error();
-                    let masked = host.vars().redactor().redact(&err.to_string());
-                    ScriptError::Evaluation(masked)
-                })?;
+                let interrupted = host.interrupted_flag();
+                let curl_resp = handle
+                    .wait_interruptible(this.timeout, interrupted.as_deref())
+                    .map_err(|err| {
+                        host.mark_infra_error();
+                        let masked = host.vars().redactor().redact(&err.to_string());
+                        ScriptError::Evaluation(masked)
+                    })?;
                 host.with_live_session(|session| {
                     session.report_curl_response(&curl_resp);
                     Ok(())

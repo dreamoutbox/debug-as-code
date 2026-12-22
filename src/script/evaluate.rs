@@ -119,7 +119,9 @@ pub fn run_script(
     let print_handler = RedactingPrintHandler::for_session(redactor, &host);
 
     if let Err(err) = eval_ast(ast, &globals, &host, &print_handler) {
-        let wrapped = if host.saw_infra_error() {
+        let saw_infra = host.saw_infra_error();
+        host.fail_and_finish();
+        let wrapped = if saw_infra {
             ScriptError::Infra(err.to_string())
         } else {
             err
