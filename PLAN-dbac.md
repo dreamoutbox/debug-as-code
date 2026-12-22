@@ -167,13 +167,13 @@ scripts/
   - [x] Write findings to `docs/backend-notes.md`.
 - Done when: notes document a working DAP message sequence per backend (incl. return value or a fallback) and a working Starlark host pattern.
 
-### Phase 1: Project skeleton + CLI [STATUS: TODO]
+### Phase 1: Project skeleton + CLI [STATUS: DONE]
 - Goal: `dbac <script>` builds, parses args, reads the file, exits cleanly.
 - Tasks:
-  - [ ] `cargo init --name dbac`; add `clap`, `anyhow`/`thiserror`, `serde`, `serde_json`, `starlark`.
-  - [ ] CLI flags: `<script>`, `--format text|json`, `--verbose` (dump DAP traffic), `--backend` override.
-  - [ ] `scripts/build.sh`, `scripts/test.sh`, `scripts/lint.sh` (fmt + clippy).
-  - [ ] Baseline tests: `dbac --help` and missing-file error.
+  - [x] `cargo init --name dbac`; add `clap`, `anyhow`/`thiserror`, `serde`, `serde_json`, `starlark`.
+  - [x] CLI flags: `<script>`, `--format text|json`, `--verbose` (dump DAP traffic), `--backend` override.
+  - [x] `scripts/build.sh`, `scripts/test.sh`, `scripts/lint.sh` (fmt + clippy).
+  - [x] Baseline tests: `dbac --help` and missing-file error.
 - Done when: `scripts/build.sh` and `scripts/test.sh` pass; `dbac missing.dbac` exits 2 with a clear message.
 
 ### Phase 2: Starlark host + script validation [STATUS: TODO]
