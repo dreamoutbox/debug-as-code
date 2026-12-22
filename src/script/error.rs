@@ -1,5 +1,7 @@
 use thiserror::Error;
 
+use crate::vars::VarsError;
+
 /// Errors produced while parsing, validating, or stub-evaluating a Starlark script.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum ScriptError {
@@ -27,4 +29,8 @@ pub enum ScriptError {
         builtin: &'static str,
         message: String,
     },
+
+    /// Environment variable resolution error.
+    #[error(transparent)]
+    Vars(#[from] VarsError),
 }

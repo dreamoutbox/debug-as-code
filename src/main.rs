@@ -9,7 +9,8 @@ use tracing_subscriber::EnvFilter;
 use dbac::cli::BackendOverride;
 use dbac::cli::CliArgs;
 use dbac::script::BackendKind;
-use dbac::script::check_script_with_backend;
+use dbac::script::check_script_with_vars;
+use dbac::vars::VarStore;
 
 const EXIT_SCRIPT_ERROR: u8 = 1;
 const EXIT_INFRA_ERROR: u8 = 2;
@@ -45,15 +46,20 @@ fn run(args: &CliArgs) -> Result<ExitCode> {
 
     if args.check {
         let backend_override = args.backend.map(backend_from_override);
-        return match check_script_with_backend(&args.script, &source, backend_override) {
+        let vars = VarStore::from_process_env();
+        // Cloning the handle shares the secret registry populated during evaluation.
+        let redactor = vars.redactor().clone();
+        return match check_script_with_vars(&args.script, &source, backend_override, vars) {
             Ok(actions) => {
                 for action in actions {
-                    println!("{action}");
+                    let masked = redactor.redact(&action.to_string());
+                    println!("{masked}");
                 }
                 Ok(ExitCode::SUCCESS)
             }
             Err(err) => {
-                eprintln!("{err}");
+                let masked = redactor.redact(&err.to_string());
+                eprintln!("{masked}");
                 Ok(ExitCode::from(EXIT_SCRIPT_ERROR))
             }
         };
