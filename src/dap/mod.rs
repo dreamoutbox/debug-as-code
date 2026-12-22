@@ -1,1 +1,48 @@
 //! Debug Adapter Protocol client, transport, and message types.
+
+mod breakpoint;
+mod dap_client;
+mod dap_event;
+mod dap_message;
+mod dap_options;
+mod dap_response;
+mod dap_reverse_request;
+mod error;
+mod evaluate_result;
+mod event_hub;
+mod event_state;
+mod exited_event;
+mod output_event;
+mod redactor;
+mod scope;
+mod source;
+mod stack_frame;
+mod stopped_event;
+mod thread;
+mod traffic_direction;
+mod transport;
+mod variable;
+
+pub use breakpoint::Breakpoint;
+pub use dap_client::DapClient;
+pub use dap_event::DapEvent;
+pub use dap_message::DapMessage;
+pub use dap_options::DapOptions;
+pub use dap_response::DapResponse;
+pub use dap_reverse_request::DapReverseRequest;
+pub use error::DapError;
+pub use evaluate_result::EvaluateResult;
+pub use exited_event::ExitedEvent;
+pub use output_event::OutputEvent;
+pub use redactor::RedactorFn;
+pub use redactor::TrafficSinkFn;
+pub use redactor::identity_redactor;
+pub use scope::Scope;
+pub use source::Source;
+pub use stack_frame::StackFrame;
+pub use stopped_event::StoppedEvent;
+pub use thread::Thread;
+pub use traffic_direction::TrafficDirection;
+pub use transport::read_message;
+pub use transport::write_message;
+pub use variable::Variable;
