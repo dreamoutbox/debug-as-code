@@ -1,0 +1,36 @@
+# Loop example firing three sequential login requests against web_server.
+#
+# Build fixtures first:
+#   ./scripts/fixtures-build.sh
+# Run:
+#   API_PASSWORD=demo-secret dbac examples/web_loop.dbac
+
+USER = "admin"
+PORT = env("PORT", default = "8080")
+BASE_URL = env("BASE_URL", default = "http://localhost:8080")
+PASSWORD = secret_env("API_PASSWORD")
+
+target(
+    "../tests/fixtures/web_server/target/debug/web_server",
+    args = ["--port", PORT],
+    env = {"EXPECTED_PASSWORD": PASSWORD},
+    backend = "lldb",
+    timeout = "15s",
+)
+
+breakpoint(function = "web_server::verify_login")
+
+run()
+wait_http(BASE_URL + "/health")
+
+for attempt in range(3):
+    req = curl(["-X", "POST", BASE_URL + "/login", "-u", USER + ":" + PASSWORD])
+    stop = wait_break()
+    print("iteration", attempt + 1, "stopped in:", stop.function)
+    show("username")
+    resume()
+
+    resp = req.wait()
+    expect(resp.status == 200, "iteration " + str(attempt + 1) + " should return HTTP 200")
+    expect("token" in resp.body, "iteration " + str(attempt + 1) + " body should include token")
+    print("iteration", attempt + 1, "status:", resp.status)

@@ -1,0 +1,38 @@
+# Web server debugging example against tests/fixtures/web_server.
+#
+# Build fixtures first:
+#   ./scripts/fixtures-build.sh
+# Run:
+#   API_PASSWORD=demo-secret dbac examples/web_login.dbac
+# Optional overrides:
+#   PORT=9090 BASE_URL=http://127.0.0.1:9090 API_PASSWORD=demo-secret dbac examples/web_login.dbac
+
+USER = "admin"
+PORT = env("PORT", default = "8080")
+BASE_URL = env("BASE_URL", default = "http://localhost:8080")
+PASSWORD = secret_env("API_PASSWORD")
+
+target(
+    "../tests/fixtures/web_server/target/debug/web_server",
+    args = ["--port", PORT],
+    env = {"EXPECTED_PASSWORD": PASSWORD},
+    backend = "lldb",
+    timeout = "15s",
+)
+
+breakpoint(function = "web_server::verify_login")
+
+run()
+wait_http(BASE_URL + "/health")
+
+login = curl(["-X", "POST", BASE_URL + "/login", "-u", USER + ":" + PASSWORD])
+
+stop = wait_break()
+print("stopped in:", stop.function, stop.file, stop.line)
+show("username")
+resume()
+
+resp = login.wait()
+expect(resp.status == 200, "login should return HTTP 200")
+expect("token" in resp.body, "login response body should include token")
+print("login status:", resp.status)
