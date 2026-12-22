@@ -1,0 +1,51 @@
+use std::io;
+use std::time::Duration;
+
+use thiserror::Error;
+
+use crate::backend::BackendError;
+use crate::dap::DapError;
+
+/// Errors returned by the live debug session engine.
+#[derive(Debug, Error)]
+pub enum EngineError {
+    /// Backend configuration or adapter startup error.
+    #[error(transparent)]
+    Backend(#[from] BackendError),
+
+    /// Underlying DAP client error.
+    #[error(transparent)]
+    Dap(#[from] DapError),
+
+    /// Filesystem or process I/O error.
+    #[error("engine I/O error: {0}")]
+    Io(#[from] io::Error),
+
+    /// `run()` was invoked before `target(...)`.
+    #[error("target() must be called before run()")]
+    TargetNotSet,
+
+    /// Operation requires a live debug session started via `run()`.
+    #[error("debug session is not running; call run() first")]
+    SessionNotRunning,
+
+    /// `run()` was called while a session is already active.
+    #[error("debug session is already running")]
+    SessionAlreadyRunning,
+
+    /// Inspection, stepping, or resume requires the debuggee to be stopped.
+    #[error("debuggee is not currently stopped; call wait_break() first")]
+    NotStopped,
+
+    /// Adapter reported no active threads.
+    #[error("debugger reported no active threads")]
+    NoActiveThread,
+
+    /// Adapter returned an empty stack trace for the stopped thread.
+    #[error("debugger returned no stack frames for thread {thread_id}")]
+    NoStackFrame { thread_id: i64 },
+
+    /// Timed out waiting for a specific breakpoint location.
+    #[error("timed out waiting for breakpoint '{location}' after {timeout:?}")]
+    BreakpointTimeout { location: String, timeout: Duration },
+}

@@ -43,6 +43,7 @@ pub(crate) fn register_breakpoint_builtins(builder: &mut GlobalsBuilder) {
         };
 
         let host = host_from_eval(eval)?;
+        host.with_live_session(|session| session.add_breakpoint(break_location.clone()))?;
         host.record(RecordedAction::Breakpoint(break_location));
         Ok(NoneType)
     }
@@ -61,14 +62,21 @@ pub(crate) fn register_breakpoint_builtins(builder: &mut GlobalsBuilder) {
             None => None,
         };
 
-        let stop = match parsed_location.as_ref() {
-            Some(BreakLocation::FileLine { file, line }) => {
-                StopValue::new(file.clone(), *line, "<stub>".to_owned())
-            }
-            _ => StopValue::new("<stub>".to_owned(), 0, "<stub>".to_owned()),
+        let host = host_from_eval(eval)?;
+        let live_stop = host.with_live_session(|session| {
+            session.wait_break(parsed_location.as_ref(), parsed_timeout)
+        })?;
+
+        let stop = match live_stop {
+            Some(info) => StopValue::new(info.file, info.line, info.function),
+            None => match parsed_location.as_ref() {
+                Some(BreakLocation::FileLine { file, line }) => {
+                    StopValue::new(file.clone(), *line, "<stub>".to_owned())
+                }
+                _ => StopValue::new("<stub>".to_owned(), 0, "<stub>".to_owned()),
+            },
         };
 
-        let host = host_from_eval(eval)?;
         host.record(RecordedAction::WaitBreak {
             location: parsed_location,
             timeout: parsed_timeout,

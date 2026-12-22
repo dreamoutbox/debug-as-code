@@ -3,9 +3,12 @@ use std::cell::RefCell;
 
 use starlark::any::ProvidesStaticType;
 
+use crate::engine::DebugSession;
+use crate::engine::EngineError;
 use crate::script::BackendKind;
 use crate::script::HostMode;
 use crate::script::RecordedAction;
+use crate::script::ScriptError;
 use crate::vars::VarStore;
 
 /// Mutable host state attached to `Evaluator::extra` during script evaluation.
@@ -16,6 +19,8 @@ pub(crate) struct ScriptHost {
     backend_override: Option<BackendKind>,
     vars: VarStore,
     mode: HostMode,
+    session: Option<RefCell<DebugSession>>,
+    saw_infra_error: Cell<bool>,
 }
 
 impl ScriptHost {
@@ -31,6 +36,25 @@ impl ScriptHost {
             backend_override,
             vars,
             mode,
+            session: None,
+            saw_infra_error: Cell::new(false),
+        }
+    }
+
+    /// Creates a live host wired to a [`DebugSession`].
+    pub(crate) fn with_session(
+        backend_override: Option<BackendKind>,
+        vars: VarStore,
+        session: DebugSession,
+    ) -> Self {
+        Self {
+            actions: RefCell::new(Vec::new()),
+            next_request_id: Cell::new(0),
+            backend_override,
+            vars,
+            mode: HostMode::Live,
+            session: Some(RefCell::new(session)),
+            saw_infra_error: Cell::new(false),
         }
     }
 
@@ -54,6 +78,40 @@ impl ScriptHost {
         self.actions.borrow_mut().push(action);
     }
 
+    /// Runs `operation` against the live [`DebugSession`] if one is attached.
+    ///
+    /// Returns `Ok(None)` in check mode or live evaluations without a debugger session.
+    pub(crate) fn with_live_session<T>(
+        &self,
+        operation: impl FnOnce(&mut DebugSession) -> Result<T, EngineError>,
+    ) -> Result<Option<T>, ScriptError> {
+        if self.mode != HostMode::Live {
+            return Ok(None);
+        }
+        let Some(cell) = self.session.as_ref() else {
+            return Ok(None);
+        };
+        let mut session = cell.borrow_mut();
+        operation(&mut session).map(Some).map_err(|err| {
+            if is_infra_error(&err) {
+                self.saw_infra_error.set(true);
+            }
+            ScriptError::Evaluation(err.to_string())
+        })
+    }
+
+    /// Returns true if a live session failure came from debugger/infra rather than script usage.
+    pub(crate) fn saw_infra_error(&self) -> bool {
+        self.saw_infra_error.get()
+    }
+
+    /// Forwards an already-redacted `print()` line to the live session reporter, if attached.
+    pub(crate) fn emit_print(&self, masked_text: &str) {
+        if let Some(cell) = self.session.as_ref() {
+            cell.borrow_mut().print(masked_text);
+        }
+    }
+
     /// Allocates a monotonically increasing identifier for stub curl requests.
     pub(crate) fn allocate_request_id(&self) -> usize {
         let id = self.next_request_id.get();
@@ -61,8 +119,23 @@ impl ScriptHost {
         id
     }
 
-    /// Consumes the host and returns all recorded actions in evaluation order.
-    pub(crate) fn into_actions(self) -> Vec<RecordedAction> {
+    /// Consumes the host, cleanly shuts down any attached session, and returns recorded actions.
+    pub(crate) fn finish(self) -> Vec<RecordedAction> {
+        if let Some(cell) = self.session {
+            cell.into_inner().shutdown();
+        }
         self.actions.into_inner()
     }
+}
+
+fn is_infra_error(err: &EngineError) -> bool {
+    matches!(
+        err,
+        EngineError::Backend(_)
+            | EngineError::Dap(_)
+            | EngineError::Io(_)
+            | EngineError::NoActiveThread
+            | EngineError::NoStackFrame { .. }
+            | EngineError::BreakpointTimeout { .. }
+    )
 }

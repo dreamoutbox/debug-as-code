@@ -1,0 +1,483 @@
+use std::env;
+use std::fmt;
+use std::io;
+use std::io::Write;
+use std::path::Path;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+use std::time::Instant;
+
+use crate::backend::BackendAdapter;
+use crate::backend::ResolvedTarget;
+use crate::backend::adapter_for;
+use crate::backend::rustc_info;
+use crate::dap::DapClient;
+use crate::dap::DapOptions;
+use crate::dap::TrafficSinkFn;
+use crate::dap::Variable;
+use crate::engine::EngineError;
+use crate::engine::StopInfo;
+use crate::report::Reporter;
+use crate::script::BackendKind;
+use crate::script::BreakLocation;
+use crate::script::StepKind;
+use crate::script::TargetSpec;
+use crate::vars::Redactor;
+
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
+const MAX_EXPAND_DEPTH: usize = 2;
+
+/// Coordinates a live debugger session, DAP client, backend adapter, and reporter.
+pub struct DebugSession {
+    script_dir: PathBuf,
+    backend_override: Option<BackendKind>,
+    target: Option<TargetSpec>,
+    timeout: Duration,
+    breakpoints: Vec<BreakLocation>,
+    client: Option<DapClient>,
+    adapter: Option<Box<dyn BackendAdapter>>,
+    current_stop: Option<StopInfo>,
+    last_return: Option<String>,
+    redactor: Redactor,
+    reporter: Box<dyn Reporter>,
+    verbose: bool,
+}
+
+impl fmt::Debug for DebugSession {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DebugSession")
+            .field("script_dir", &self.script_dir)
+            .field("backend_override", &self.backend_override)
+            .field("has_target", &self.target.is_some())
+            .field("timeout", &self.timeout)
+            .field("breakpoint_count", &self.breakpoints.len())
+            .field("running", &self.client.is_some())
+            .field("current_stop", &self.current_stop)
+            .field("verbose", &self.verbose)
+            .finish()
+    }
+}
+
+impl DebugSession {
+    /// Creates a new idle debug session whose relative paths resolve against `script_dir`.
+    #[must_use]
+    pub fn new(
+        script_dir: PathBuf,
+        backend_override: Option<BackendKind>,
+        redactor: Redactor,
+        reporter: Box<dyn Reporter>,
+        verbose: bool,
+    ) -> Self {
+        let normalized_dir = if script_dir.as_os_str().is_empty() {
+            PathBuf::from(".")
+        } else {
+            script_dir
+        };
+        Self {
+            script_dir: normalized_dir,
+            backend_override,
+            target: None,
+            timeout: DEFAULT_TIMEOUT,
+            breakpoints: Vec::new(),
+            client: None,
+            adapter: None,
+            current_stop: None,
+            last_return: None,
+            redactor,
+            reporter,
+            verbose,
+        }
+    }
+
+    /// Registers the target executable and launch options.
+    pub fn set_target(&mut self, spec: TargetSpec) -> Result<(), EngineError> {
+        if self.client.is_some() {
+            return Err(EngineError::SessionAlreadyRunning);
+        }
+        self.timeout = spec.timeout;
+        self.target = Some(spec);
+        Ok(())
+    }
+
+    /// Records a breakpoint to be installed when `run()` starts the adapter.
+    pub fn add_breakpoint(&mut self, location: BreakLocation) -> Result<(), EngineError> {
+        if self.client.is_some() {
+            return Err(EngineError::SessionAlreadyRunning);
+        }
+        self.breakpoints.push(location);
+        Ok(())
+    }
+
+    /// Spawns the configured backend adapter and starts the target debuggee.
+    pub fn run(&mut self) -> Result<(), EngineError> {
+        if self.client.is_some() {
+            return Err(EngineError::SessionAlreadyRunning);
+        }
+        let spec = self.target.as_ref().ok_or(EngineError::TargetNotSet)?;
+        let backend_kind = self.backend_override.unwrap_or(spec.backend);
+        let adapter = adapter_for(backend_kind)?;
+
+        let program = rustc_info::resolve_path(&self.script_dir, &spec.program);
+        let cwd = match spec.cwd.as_deref() {
+            Some(raw_cwd) => rustc_info::resolve_path(&self.script_dir, raw_cwd),
+            None => self
+                .script_dir
+                .canonicalize()
+                .or_else(|_| env::current_dir())
+                .unwrap_or_else(|_| self.script_dir.clone()),
+        };
+
+        let resolved = ResolvedTarget {
+            program,
+            args: spec.args.clone(),
+            env: spec.env.clone(),
+            cwd,
+        };
+
+        let resolved_breakpoints: Vec<BreakLocation> = self
+            .breakpoints
+            .iter()
+            .map(|bp| match bp {
+                BreakLocation::FileLine { file, line } => {
+                    let abs = rustc_info::resolve_path(&self.script_dir, file);
+                    BreakLocation::FileLine {
+                        file: abs.to_string_lossy().into_owned(),
+                        line: *line,
+                    }
+                }
+                BreakLocation::Function(name) => BreakLocation::Function(name.clone()),
+            })
+            .collect();
+
+        let traffic_sink: Option<TrafficSinkFn> = if self.verbose {
+            Some(Arc::new(|line: &str| {
+                // `DapOptions::log_traffic` has already redacted secrets before invoking the sink.
+                let mut stderr = io::stderr().lock();
+                if let Err(err) = writeln!(stderr, "[dap] {line}") {
+                    tracing::debug!(target: "engine", %err, "failed to write verbose DAP line");
+                }
+            }))
+        } else {
+            None
+        };
+
+        let options = DapOptions {
+            request_timeout: self.timeout,
+            verbose: self.verbose,
+            redactor: Some(self.redactor.as_dap_redactor()),
+            traffic_sink,
+        };
+
+        let mut client = DapClient::spawn(
+            &adapter.command(),
+            &adapter.args(),
+            &adapter.adapter_env(),
+            options,
+        )?;
+        adapter.startup(&mut client, &resolved, &resolved_breakpoints, self.timeout)?;
+
+        self.client = Some(client);
+        self.adapter = Some(adapter);
+        self.current_stop = None;
+        self.last_return = None;
+        Ok(())
+    }
+
+    /// Waits until the debuggee hits a breakpoint (optionally matching `location`).
+    ///
+    /// If a different breakpoint is hit first, execution automatically continues until
+    /// `location` matches or the timeout expires.
+    pub fn wait_break(
+        &mut self,
+        location: Option<&BreakLocation>,
+        timeout_override: Option<Duration>,
+    ) -> Result<StopInfo, EngineError> {
+        // If a previous step or wait left the debuggee stopped, continue so we wait for the next hit.
+        if let Some(current) = self.current_stop.take() {
+            self.client_mut()?.continue_exec(current.thread_id)?;
+        }
+
+        let total_timeout = timeout_override.unwrap_or(self.timeout);
+        let deadline = Instant::now() + total_timeout;
+
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                let loc_label = location
+                    .map(ToString::to_string)
+                    .unwrap_or_else(|| "<any>".to_owned());
+                return Err(EngineError::BreakpointTimeout {
+                    location: loc_label,
+                    timeout: total_timeout,
+                });
+            }
+
+            let stopped = self.client_mut()?.wait_for_stopped(remaining)?;
+            let stop = self.fetch_stop_info(stopped.thread_id)?;
+
+            if matches_stop(&stop, location, &self.script_dir) {
+                self.current_stop = Some(stop.clone());
+                self.reporter.on_stop(&stop.file, stop.line, &stop.function);
+                return Ok(stop);
+            }
+
+            tracing::debug!(
+                target: "engine",
+                file = %stop.file,
+                line = stop.line,
+                function = %stop.function,
+                "continuing past non-matching stop"
+            );
+            self.client_mut()?.continue_exec(stop.thread_id)?;
+        }
+    }
+
+    /// Evaluates `expr` in the current frame and reports it via the reporter.
+    pub fn show(&mut self, expr: &str) -> Result<String, EngineError> {
+        let value = self.evaluate_expr(expr)?;
+        self.reporter.on_show(expr, &value);
+        Ok(value)
+    }
+
+    /// Evaluates `expr` in the current frame and returns the formatted value.
+    pub fn value(&mut self, expr: &str) -> Result<String, EngineError> {
+        self.evaluate_expr(expr)
+    }
+
+    /// Collects and reports variables from the backend's local scopes for the current frame.
+    pub fn show_locals(&mut self) -> Result<Vec<(String, String)>, EngineError> {
+        let frame_id = self.require_stop()?.frame_id;
+        let locals = self.fetch_local_variables(frame_id)?;
+        let mut entries = Vec::with_capacity(locals.len());
+
+        let client = self.client.as_mut().ok_or(EngineError::SessionNotRunning)?;
+        for variable in &locals {
+            let formatted = format_variable_value(client, variable, 0)?;
+            entries.push((variable.name.clone(), formatted));
+        }
+
+        self.reporter.on_locals(&entries);
+        Ok(entries)
+    }
+
+    /// Performs a `step_over` or `step_into` operation and updates the current stop.
+    pub fn step(&mut self, kind: StepKind) -> Result<StopInfo, EngineError> {
+        let thread_id = self.require_stop()?.thread_id;
+        let timeout = self.timeout;
+        {
+            let client = self.client_mut()?;
+            match kind {
+                StepKind::Over => client.next(thread_id)?,
+                StepKind::Into => client.step_in(thread_id)?,
+                StepKind::Out => client.step_out(thread_id)?,
+            }
+        }
+        self.current_stop = None;
+
+        let stopped = self.client_mut()?.wait_for_stopped(timeout)?;
+        let stop = self.fetch_stop_info(stopped.thread_id)?;
+        self.current_stop = Some(stop.clone());
+        self.reporter
+            .on_step(kind, &stop.file, stop.line, &stop.function);
+        Ok(stop)
+    }
+
+    /// Steps out of the current frame, captures the return value if available, and reports it.
+    pub fn step_out(&mut self) -> Result<Option<String>, EngineError> {
+        let stop = self.step(StepKind::Out)?;
+        let locals = self.fetch_local_variables(stop.frame_id)?;
+
+        let client = self.client.as_mut().ok_or(EngineError::SessionNotRunning)?;
+        let adapter = self
+            .adapter
+            .as_ref()
+            .ok_or(EngineError::SessionNotRunning)?;
+        let return_value = adapter.extract_return_value(client, stop.frame_id, &locals)?;
+
+        if let Some(ref_value) = return_value.as_ref() {
+            self.last_return = Some(ref_value.clone());
+            self.reporter.on_return_value(ref_value);
+        } else {
+            self.last_return = None;
+        }
+        Ok(return_value)
+    }
+
+    /// Returns the return value captured by the most recent `step_out()`.
+    #[must_use]
+    pub fn last_return(&self) -> Option<&str> {
+        self.last_return.as_deref()
+    }
+
+    /// Resumes execution of the stopped debuggee thread.
+    pub fn resume(&mut self) -> Result<(), EngineError> {
+        let thread_id = self.require_stop()?.thread_id;
+        self.client_mut()?.continue_exec(thread_id)?;
+        self.current_stop = None;
+        self.reporter.on_resume();
+        Ok(())
+    }
+
+    /// Emits a script `print()` line through the session reporter.
+    pub fn print(&mut self, text: &str) {
+        self.reporter.on_print(text);
+    }
+
+    /// Disconnects from the adapter and clears live session state.
+    pub fn shutdown(&mut self) {
+        if let Some(mut client) = self.client.take()
+            && let Err(err) = client.disconnect(true)
+        {
+            tracing::debug!(target: "engine", %err, "disconnect during shutdown returned error");
+        }
+        self.adapter = None;
+        self.current_stop = None;
+    }
+
+    fn client_mut(&mut self) -> Result<&mut DapClient, EngineError> {
+        self.client.as_mut().ok_or(EngineError::SessionNotRunning)
+    }
+
+    fn require_stop(&self) -> Result<&StopInfo, EngineError> {
+        self.current_stop.as_ref().ok_or(EngineError::NotStopped)
+    }
+
+    fn fetch_stop_info(&mut self, stopped_thread_id: Option<i64>) -> Result<StopInfo, EngineError> {
+        let client = self.client_mut()?;
+        let thread_id = match stopped_thread_id {
+            Some(id) => id,
+            None => client
+                .threads()?
+                .first()
+                .map(|thread| thread.id)
+                .ok_or(EngineError::NoActiveThread)?,
+        };
+
+        let frames = client.stack_trace(thread_id, Some(0), Some(1))?;
+        let top = frames
+            .into_iter()
+            .next()
+            .ok_or(EngineError::NoStackFrame { thread_id })?;
+
+        let file = top
+            .source
+            .and_then(|source| source.path.or(source.name))
+            .unwrap_or_default();
+
+        Ok(StopInfo {
+            file,
+            line: top.line,
+            function: top.name,
+            frame_id: top.id,
+            thread_id,
+        })
+    }
+
+    fn evaluate_expr(&mut self, expr: &str) -> Result<String, EngineError> {
+        let frame_id = self.require_stop()?.frame_id;
+        let client = self.client_mut()?;
+        let result = client.evaluate(expr, Some(frame_id), "watch")?;
+
+        if !result.result.is_empty() {
+            return Ok(result.result);
+        }
+        if result.variables_reference > 0 {
+            let children = client.variables(result.variables_reference)?;
+            return format_children(client, &children, 0);
+        }
+        Ok(String::new())
+    }
+
+    fn fetch_local_variables(&mut self, frame_id: i64) -> Result<Vec<Variable>, EngineError> {
+        let client = self.client.as_mut().ok_or(EngineError::SessionNotRunning)?;
+        let adapter = self
+            .adapter
+            .as_ref()
+            .ok_or(EngineError::SessionNotRunning)?;
+        let allowed_scopes = adapter.local_scope_names();
+
+        let scopes = client.scopes(frame_id)?;
+        let mut variables = Vec::new();
+        for scope in scopes {
+            if !allowed_scopes.contains(&scope.name.as_str()) {
+                continue;
+            }
+            let scope_vars = client.variables(scope.variables_reference)?;
+            variables.extend(scope_vars);
+        }
+        Ok(variables)
+    }
+}
+
+impl Drop for DebugSession {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+pub(crate) fn paths_match(stop_file: &str, requested_file: &str, script_dir: &Path) -> bool {
+    let stop_path = Path::new(stop_file);
+    let resolved_req = rustc_info::resolve_path(script_dir, requested_file);
+
+    if let (Ok(canon_stop), Ok(canon_req)) = (stop_path.canonicalize(), resolved_req.canonicalize())
+        && canon_stop == canon_req
+    {
+        return true;
+    }
+
+    let norm_stop = stop_file.replace('\\', "/");
+    let norm_req = requested_file.replace('\\', "/");
+    let trimmed_req = norm_req.trim_start_matches("./");
+    norm_stop == norm_req
+        || norm_stop == trimmed_req
+        || norm_stop.ends_with(&format!("/{trimmed_req}"))
+}
+
+fn matches_stop(stop: &StopInfo, location: Option<&BreakLocation>, script_dir: &Path) -> bool {
+    let Some(target) = location else {
+        return true;
+    };
+    match target {
+        BreakLocation::FileLine { file, line } => {
+            stop.line == *line && paths_match(&stop.file, file, script_dir)
+        }
+        BreakLocation::Function(name) => {
+            stop.function == *name || stop.function.ends_with(&format!("::{name}"))
+        }
+    }
+}
+
+fn format_variable_value(
+    client: &mut DapClient,
+    variable: &Variable,
+    depth: usize,
+) -> Result<String, EngineError> {
+    if !variable.value.is_empty() {
+        return Ok(variable.value.clone());
+    }
+    if variable.variables_reference == 0 {
+        return Ok(String::new());
+    }
+    if depth >= MAX_EXPAND_DEPTH {
+        return Ok("<...>".to_owned());
+    }
+    let children = client.variables(variable.variables_reference)?;
+    format_children(client, &children, depth)
+}
+
+fn format_children(
+    client: &mut DapClient,
+    children: &[Variable],
+    depth: usize,
+) -> Result<String, EngineError> {
+    if children.is_empty() {
+        return Ok("{}".to_owned());
+    }
+    let mut parts = Vec::with_capacity(children.len());
+    for child in children {
+        let value = format_variable_value(client, child, depth + 1)?;
+        parts.push(format!("{}: {value}", child.name));
+    }
+    Ok(format!("{{{}}}", parts.join(", ")))
+}

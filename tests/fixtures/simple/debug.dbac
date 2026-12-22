@@ -1,0 +1,32 @@
+target("./target/debug/simple", backend = "lldb", timeout = "15s")
+
+breakpoint("src/main.rs:27")
+breakpoint(function = "compute_score")
+
+run()
+
+stop = wait_break("src/main.rs:27")
+print("stopped at:", stop.function, stop.file, stop.line)
+
+show("user.name")
+show("token")
+show("greeting")
+show("tags")
+note_val = value("note")
+print("note value:", note_val)
+show_locals()
+
+step_into()
+step_over()
+
+compute_stop = wait_break()
+print("compute stop:", compute_stop.function, compute_stop.line)
+score_ret = step_out()
+print("compute_score returned:", score_ret)
+prev = last_return()
+print("last_return:", prev)
+
+verify_ret = step_out()
+print("verify_user returned:", verify_ret)
+
+resume()

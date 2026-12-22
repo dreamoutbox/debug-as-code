@@ -8,6 +8,7 @@ use starlark::eval::Evaluator;
 use starlark::syntax::AstModule;
 use starlark::syntax::Dialect;
 
+use crate::engine::DebugSession;
 use crate::script::BackendKind;
 use crate::script::EvalOutput;
 use crate::script::HostMode;
@@ -99,36 +100,76 @@ pub fn eval_with_vars(
     Ok(EvalOutput { actions, printed })
 }
 
+/// Executes a `.dbac` script in live mode against a real [`DebugSession`].
+///
+/// Debugger builtins delegate directly to `session`, and `print()` output is redacted
+/// and forwarded to the session reporter as the script executes.
+pub fn run_script(
+    path: &Path,
+    source: &str,
+    vars: VarStore,
+    backend_override: Option<BackendKind>,
+    session: DebugSession,
+) -> Result<EvalOutput, ScriptError> {
+    let ast = parse_script(path, source)?;
+    let globals = build_stub_globals();
+    // Cloning the handle shares the secret registry populated during evaluation.
+    let redactor = vars.redactor().clone();
+    let host = ScriptHost::with_session(backend_override, vars, session);
+    let print_handler = RedactingPrintHandler::for_session(redactor, &host);
+
+    if let Err(err) = eval_ast(ast, &globals, &host, &print_handler) {
+        let wrapped = if host.saw_infra_error() {
+            ScriptError::Infra(err.to_string())
+        } else {
+            err
+        };
+        return Err(wrapped);
+    }
+    let printed = print_handler.into_captured();
+    let actions = host.finish();
+    Ok(EvalOutput { actions, printed })
+}
+
 fn evaluate_script(
     path: &Path,
     source: &str,
     backend_override: Option<BackendKind>,
     vars: VarStore,
     mode: HostMode,
-    print_handler: RedactingPrintHandler,
+    print_handler: RedactingPrintHandler<'_>,
 ) -> Result<(Vec<RecordedAction>, Vec<String>), ScriptError> {
+    let ast = parse_script(path, source)?;
+    let globals = build_stub_globals();
+    let host = ScriptHost::new(backend_override, vars, mode);
+
+    eval_ast(ast, &globals, &host, &print_handler)?;
+    Ok((host.finish(), print_handler.into_captured()))
+}
+
+fn parse_script(path: &Path, source: &str) -> Result<AstModule, ScriptError> {
     let filename = path.display().to_string();
     // Allow top-level `for`/`if` statements so scripts match the documented example style.
     let dialect = Dialect {
         enable_top_level_stmt: true,
         ..Dialect::Standard
     };
-    let ast =
-        AstModule::parse(&filename, source.to_owned(), &dialect).map_err(map_starlark_error)?;
+    AstModule::parse(&filename, source.to_owned(), &dialect).map_err(map_starlark_error)
+}
 
-    let globals = build_stub_globals();
-    let host = ScriptHost::new(backend_override, vars, mode);
-
+fn eval_ast(
+    ast: AstModule,
+    globals: &Globals,
+    host: &ScriptHost,
+    print_handler: &RedactingPrintHandler<'_>,
+) -> Result<(), ScriptError> {
     Module::with_temp_heap(|module| {
         let mut eval = Evaluator::new(&module);
-        eval.extra = Some(&host);
-        eval.set_print_handler(&print_handler);
-        eval.eval_module(ast, &globals)
-            .map_err(map_starlark_error)?;
+        eval.extra = Some(host);
+        eval.set_print_handler(print_handler);
+        eval.eval_module(ast, globals).map_err(map_starlark_error)?;
         Ok::<(), ScriptError>(())
-    })?;
-
-    Ok((host.into_actions(), print_handler.into_captured()))
+    })
 }
 
 fn build_stub_globals() -> Globals {

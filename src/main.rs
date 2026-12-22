@@ -1,4 +1,5 @@
 use std::fs;
+use std::path::Path;
 use std::process::ExitCode;
 
 use anyhow::Context;
@@ -8,8 +9,12 @@ use tracing_subscriber::EnvFilter;
 
 use dbac::cli::BackendOverride;
 use dbac::cli::CliArgs;
+use dbac::engine::DebugSession;
+use dbac::report::TextReporter;
 use dbac::script::BackendKind;
+use dbac::script::ScriptError;
 use dbac::script::check_script_with_vars;
+use dbac::script::run_script;
 use dbac::vars::VarStore;
 
 const EXIT_SCRIPT_ERROR: u8 = 1;
@@ -44,11 +49,12 @@ fn run(args: &CliArgs) -> Result<ExitCode> {
         "loaded script"
     );
 
+    let backend_override = args.backend.map(backend_from_override);
+    let vars = VarStore::from_process_env();
+    // Cloning the handle shares the secret registry populated during evaluation.
+    let redactor = vars.redactor().clone();
+
     if args.check {
-        let backend_override = args.backend.map(backend_from_override);
-        let vars = VarStore::from_process_env();
-        // Cloning the handle shares the secret registry populated during evaluation.
-        let redactor = vars.redactor().clone();
         return match check_script_with_vars(&args.script, &source, backend_override, vars) {
             Ok(actions) => {
                 for action in actions {
@@ -65,7 +71,34 @@ fn run(args: &CliArgs) -> Result<ExitCode> {
         };
     }
 
-    Ok(ExitCode::SUCCESS)
+    let script_dir = args
+        .script
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+        .to_path_buf();
+    let reporter = Box::new(TextReporter::stdout(redactor.clone()));
+    let session = DebugSession::new(
+        script_dir,
+        backend_override,
+        redactor.clone(),
+        reporter,
+        args.verbose,
+    );
+
+    match run_script(&args.script, &source, vars, backend_override, session) {
+        Ok(_) => Ok(ExitCode::SUCCESS),
+        Err(ScriptError::Infra(message)) => {
+            let masked = redactor.redact(&message);
+            eprintln!("{masked}");
+            Ok(ExitCode::from(EXIT_INFRA_ERROR))
+        }
+        Err(err) => {
+            let masked = redactor.redact(&err.to_string());
+            eprintln!("{masked}");
+            Ok(ExitCode::from(EXIT_SCRIPT_ERROR))
+        }
+    }
 }
 
 const fn backend_from_override(override_kind: BackendOverride) -> BackendKind {
