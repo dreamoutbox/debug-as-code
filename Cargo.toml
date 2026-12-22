@@ -8,6 +8,7 @@ description = "Scripted debugging sessions over DAP using Starlark"
 allocative = "0.3.7"
 anyhow = "1.0"
 clap = { version = "4", features = ["derive"] }
+ctrlc = "3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 starlark = "=0.14.3"

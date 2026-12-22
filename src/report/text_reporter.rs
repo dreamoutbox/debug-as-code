@@ -53,11 +53,7 @@ impl Reporter for TextReporter {
     }
 
     fn on_step(&mut self, kind: StepKind, file: &str, line: u32, function: &str) {
-        let direction = match kind {
-            StepKind::Over => "over",
-            StepKind::Into => "into",
-            StepKind::Out => "out",
-        };
+        let direction = kind.direction();
         self.emit(&format!("STEP {direction} -> {file}:{line} {function}"));
     }
 
@@ -79,5 +75,12 @@ impl Reporter for TextReporter {
 
     fn on_error(&mut self, message: &str) {
         self.emit(&format!("ERROR {message}"));
+    }
+
+    fn on_stack_trace(&mut self, frames: &[String]) {
+        self.emit("STACK:");
+        for frame in frames {
+            self.emit(&format!("  {frame}"));
+        }
     }
 }

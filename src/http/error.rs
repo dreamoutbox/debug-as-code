@@ -18,6 +18,10 @@ pub enum HttpError {
     #[error("HTTP operation timed out after {timeout:?}")]
     Timeout { timeout: Duration },
 
+    /// Waiting for `curl` or HTTP readiness was interrupted by Ctrl-C.
+    #[error("interrupted by Ctrl-C")]
+    Interrupted,
+
     /// Could not parse the HTTP status code reported by `curl`.
     #[error("invalid HTTP status code from curl: '{raw}'")]
     InvalidStatus { raw: String },

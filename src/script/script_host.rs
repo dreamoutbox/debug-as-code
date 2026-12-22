@@ -1,5 +1,7 @@
 use std::cell::Cell;
 use std::cell::RefCell;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use starlark::any::ProvidesStaticType;
 
@@ -92,12 +94,26 @@ impl ScriptHost {
             return Ok(None);
         };
         let mut session = cell.borrow_mut();
+        if session.is_interrupted() {
+            session.shutdown();
+            self.saw_infra_error.set(true);
+            return Err(ScriptError::Evaluation(
+                EngineError::Interrupted.to_string(),
+            ));
+        }
         operation(&mut session).map(Some).map_err(|err| {
             if is_infra_error(&err) {
                 self.saw_infra_error.set(true);
             }
             ScriptError::Evaluation(err.to_string())
         })
+    }
+
+    /// Returns the shared cancellation flag from the attached session, if any.
+    pub(crate) fn interrupted_flag(&self) -> Option<Arc<AtomicBool>> {
+        self.session
+            .as_ref()
+            .map(|cell| cell.borrow().interrupted_flag())
     }
 
     /// Marks that a live execution failure originated from debugger/HTTP infrastructure.
@@ -131,6 +147,15 @@ impl ScriptHost {
         }
         self.actions.into_inner()
     }
+
+    /// Consumes the host on failure, dumping diagnostics if stopped, then shutting down cleanly.
+    pub(crate) fn fail_and_finish(self) {
+        if let Some(cell) = self.session {
+            let mut session = cell.into_inner();
+            session.dump_diagnostics();
+            session.shutdown();
+        }
+    }
 }
 
 fn is_infra_error(err: &EngineError) -> bool {
@@ -143,5 +168,6 @@ fn is_infra_error(err: &EngineError) -> bool {
             | EngineError::NoActiveThread
             | EngineError::NoStackFrame { .. }
             | EngineError::BreakpointTimeout { .. }
+            | EngineError::Interrupted
     )
 }

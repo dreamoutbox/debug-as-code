@@ -28,4 +28,7 @@ pub trait Reporter {
 
     /// Records error messages emitted during execution.
     fn on_error(&mut self, message: &str);
+
+    /// Records a stack trace dump (for example during failure diagnostics).
+    fn on_stack_trace(&mut self, frames: &[String]);
 }
