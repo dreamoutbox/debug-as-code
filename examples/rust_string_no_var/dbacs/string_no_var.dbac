@@ -1,0 +1,31 @@
+# Test capturing a String return value without storing it in a local variable.
+#
+# Run with the fast helper script:
+#   ./examples/rust_string_no_var/debug.sh
+#   ./examples/rust_string_no_var/debug.sh string_no_var --backend gdb
+# Or run directly after building fixtures:
+#   cargo build --manifest-path examples/rust_string_no_var/Cargo.toml
+#   dbac examples/rust_string_no_var/dbacs/string_no_var.dbac
+
+target(
+    "../target/debug/rust_string_no_var",
+    backend = "lldb",
+    timeout_ms = 15000,
+)
+
+breakpoint("../src/main.rs:6")
+
+start()
+hit = wait_break("../src/main.rs:6")
+print("stopped at:", hit.function, hit.file, hit.line)
+
+step_into()
+result = step_out()
+
+print("my_string_fn out:", result)
+print("last_return:", last_return())
+show_locals()
+
+resume()
+
+stop(kill = False, timeout_ms = 1000)
