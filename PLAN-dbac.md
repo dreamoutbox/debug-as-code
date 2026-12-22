@@ -232,12 +232,12 @@ scripts/
   - [x] Run existing integration tests parameterized over both backends.
 - Done when: all integration tests pass on lldb and gdb.
 
-### Phase 8: Reporting and robustness [STATUS: TODO]
+### Phase 8: Reporting and robustness [STATUS: DONE]
 - Goal: CI-friendly output and reliable failure modes.
 - Tasks:
-  - [ ] `--format json` reporter (one event per action).
-  - [ ] Timeouts on every wait; on failure dump stack trace + locals, then clean shutdown (disconnect + kill debuggee + kill pending curl).
-  - [ ] Map Starlark errors and `expect` failures to exit code 1 with script line; infra errors to 2; Ctrl-C cleanup.
+  - [x] `--format json` reporter (one event per action).
+  - [x] Timeouts on every wait; on failure dump stack trace + locals, then clean shutdown (disconnect + kill debuggee + kill pending curl).
+  - [x] Map Starlark errors and `expect` failures to exit code 1 with script line; infra errors to 2; Ctrl-C cleanup.
 - Done when: tests cover timeout, assertion failure, debuggee crash, and json output schema.
 
 ### Phase 9: Docs + examples [STATUS: TODO]
