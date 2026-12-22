@@ -224,12 +224,12 @@ scripts/
   - [x] Fixture: small axum server with an auth handler; integration test: curl with `secret_env` password hits breakpoint, inspects args, resumes, expects 200.
 - Done when: web-server integration test passes; secret password never appears in output.
 
-### Phase 7: gdb backend [STATUS: TODO]
+### Phase 7: gdb backend [STATUS: DONE]
 - Goal: same scripts run with `backend = "gdb"`.
 - Tasks:
-  - [ ] `Backend::Gdb` launch config (`gdb -i dap`, Rust pretty-printers via `rust-gdb` setup).
-  - [ ] Map return-value retrieval to gdb's "Return" scope.
-  - [ ] Run existing integration tests parameterized over both backends.
+  - [x] `Backend::Gdb` launch config (`gdb -i dap`, Rust pretty-printers via `rust-gdb` setup).
+  - [x] Map return-value retrieval to gdb's "Return" scope.
+  - [x] Run existing integration tests parameterized over both backends.
 - Done when: all integration tests pass on lldb and gdb.
 
 ### Phase 8: Reporting and robustness [STATUS: TODO]
