@@ -9,10 +9,12 @@ use starlark::syntax::AstModule;
 use starlark::syntax::Dialect;
 
 use crate::script::BackendKind;
+use crate::script::EvalOutput;
+use crate::script::HostMode;
 use crate::script::RecordedAction;
+use crate::script::RedactingPrintHandler;
 use crate::script::ScriptError;
 use crate::script::ScriptHost;
-use crate::script::StubPrintHandler;
 use crate::script::builtins::register_breakpoint_builtins;
 use crate::script::builtins::register_env_builtins;
 use crate::script::builtins::register_expect_builtins;
@@ -20,11 +22,12 @@ use crate::script::builtins::register_http_builtins;
 use crate::script::builtins::register_inspect_builtins;
 use crate::script::builtins::register_step_builtins;
 use crate::script::builtins::register_target_builtins;
+use crate::vars::VarStore;
 
 /// Parses and evaluates a `.dbac` script against recording stub builtins.
 ///
 /// Validates Starlark syntax and builtin argument rules without launching a debugger.
-/// Returns the ordered list of planned actions recorded during evaluation.
+/// Unset environment variables fall back to stub placeholders in check mode.
 ///
 /// ```
 /// use std::path::Path;
@@ -46,6 +49,64 @@ pub fn check_script_with_backend(
     source: &str,
     backend_override: Option<BackendKind>,
 ) -> Result<Vec<RecordedAction>, ScriptError> {
+    check_script_with_vars(path, source, backend_override, VarStore::from_process_env())
+}
+
+/// Parses and evaluates a `.dbac` script in check mode using an explicit [`VarStore`].
+///
+/// Environment variables that are set in `vars` resolve to their real values (and secrets
+/// are registered in `vars.redactor()`); unset variables fall back to stub placeholders.
+pub fn check_script_with_vars(
+    path: &Path,
+    source: &str,
+    backend_override: Option<BackendKind>,
+    vars: VarStore,
+) -> Result<Vec<RecordedAction>, ScriptError> {
+    // Cloning the handle shares the secret registry populated during evaluation.
+    let print_handler = RedactingPrintHandler::for_tracing(vars.redactor().clone());
+    let (actions, _) = evaluate_script(
+        path,
+        source,
+        backend_override,
+        vars,
+        HostMode::Check,
+        print_handler,
+    )?;
+    Ok(actions)
+}
+
+/// Evaluates a `.dbac` script in live (strict) mode using the provided [`VarStore`].
+///
+/// Missing required `env()` or `secret_env()` variables fail evaluation with a
+/// [`ScriptError`] preserving the Starlark `file:line:col` location.
+/// Captured `print()` output is masked using `vars.redactor()`.
+pub fn eval_with_vars(
+    path: &Path,
+    source: &str,
+    vars: VarStore,
+    backend_override: Option<BackendKind>,
+) -> Result<EvalOutput, ScriptError> {
+    // Cloning the handle shares the secret registry populated during evaluation.
+    let print_handler = RedactingPrintHandler::capturing(vars.redactor().clone());
+    let (actions, printed) = evaluate_script(
+        path,
+        source,
+        backend_override,
+        vars,
+        HostMode::Live,
+        print_handler,
+    )?;
+    Ok(EvalOutput { actions, printed })
+}
+
+fn evaluate_script(
+    path: &Path,
+    source: &str,
+    backend_override: Option<BackendKind>,
+    vars: VarStore,
+    mode: HostMode,
+    print_handler: RedactingPrintHandler,
+) -> Result<(Vec<RecordedAction>, Vec<String>), ScriptError> {
     let filename = path.display().to_string();
     // Allow top-level `for`/`if` statements so scripts match the documented example style.
     let dialect = Dialect {
@@ -56,8 +117,7 @@ pub fn check_script_with_backend(
         AstModule::parse(&filename, source.to_owned(), &dialect).map_err(map_starlark_error)?;
 
     let globals = build_stub_globals();
-    let host = ScriptHost::new(backend_override);
-    let print_handler = StubPrintHandler;
+    let host = ScriptHost::new(backend_override, vars, mode);
 
     Module::with_temp_heap(|module| {
         let mut eval = Evaluator::new(&module);
@@ -65,10 +125,10 @@ pub fn check_script_with_backend(
         eval.set_print_handler(&print_handler);
         eval.eval_module(ast, &globals)
             .map_err(map_starlark_error)?;
-        Ok(())
+        Ok::<(), ScriptError>(())
     })?;
 
-    Ok(host.into_actions())
+    Ok((host.into_actions(), print_handler.into_captured()))
 }
 
 fn build_stub_globals() -> Globals {
