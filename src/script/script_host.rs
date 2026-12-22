@@ -100,6 +100,11 @@ impl ScriptHost {
         })
     }
 
+    /// Marks that a live execution failure originated from debugger/HTTP infrastructure.
+    pub(crate) fn mark_infra_error(&self) {
+        self.saw_infra_error.set(true);
+    }
+
     /// Returns true if a live session failure came from debugger/infra rather than script usage.
     pub(crate) fn saw_infra_error(&self) -> bool {
         self.saw_infra_error.get()
@@ -133,6 +138,7 @@ fn is_infra_error(err: &EngineError) -> bool {
         err,
         EngineError::Backend(_)
             | EngineError::Dap(_)
+            | EngineError::Http(_)
             | EngineError::Io(_)
             | EngineError::NoActiveThread
             | EngineError::NoStackFrame { .. }

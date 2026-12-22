@@ -8,3 +8,4 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 cargo build --manifest-path tests/fixtures/simple/Cargo.toml
+cargo build --manifest-path tests/fixtures/web_server/Cargo.toml
