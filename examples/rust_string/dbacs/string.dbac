@@ -1,0 +1,26 @@
+# Minimal example capturing a primitive function return value.
+#
+# Run with the fast helper script:
+#   ./examples/rust_string/debug.sh
+#   ./examples/rust_string/debug.sh --backend gdb
+# Or run directly after building fixtures:
+#   ./scripts/fixtures-build.sh
+#   dbac examples/rust_string/dbacs/primitive_return.dbac
+
+target(
+    "../target/debug/rust_string",
+    backend = "lldb",
+    timeout_ms = 15000,
+)
+
+breakpoint(function = "rust_string::my_string_fn")
+
+start()
+wait_break()
+
+result = step_out()
+print("my_string_fn out:", result)
+
+resume()
+
+stop(kill = False, timeout_ms = 1000)
