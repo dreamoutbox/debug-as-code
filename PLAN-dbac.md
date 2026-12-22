@@ -156,15 +156,15 @@ scripts/
 
 ---
 
-### Phase 0: Spike - validate DAP backends and Starlark embedding [STATUS: TODO]
+### Phase 0: Spike - validate DAP backends and Starlark embedding [STATUS: DONE]
 - Goal: prove both debuggers can do every required action on a Rust binary, and Starlark can host blocking builtins.
 - Tasks:
-  - [ ] Write a tiny Rust fixture (function with args, struct, return value) under `tests/fixtures/simple`.
-  - [ ] Hand-drive `lldb-dap` and `gdb -i dap` with a throwaway script: launch, setBreakpoints, stopped event, stackTrace, scopes, variables, evaluate, next, stepIn, stepOut, continue.
-  - [ ] Confirm how each exposes return value after `stepOut`; record exact field/scope names.
-  - [ ] Confirm Rust pretty-printing (String, Vec, Option, struct fields) in both.
-  - [ ] Throwaway Starlark host: register one native function holding mutable Rust state, call it from a script, return a custom value with attributes.
-  - [ ] Write findings to `docs/backend-notes.md`.
+  - [x] Write a tiny Rust fixture (function with args, struct, return value) under `tests/fixtures/simple`.
+  - [x] Hand-drive `lldb-dap` and `gdb -i dap` with a throwaway script: launch, setBreakpoints, stopped event, stackTrace, scopes, variables, evaluate, next, stepIn, stepOut, continue.
+  - [x] Confirm how each exposes return value after `stepOut`; record exact field/scope names.
+  - [x] Confirm Rust pretty-printing (String, Vec, Option, struct fields) in both.
+  - [x] Throwaway Starlark host: register one native function holding mutable Rust state, call it from a script, return a custom value with attributes.
+  - [x] Write findings to `docs/backend-notes.md`.
 - Done when: notes document a working DAP message sequence per backend (incl. return value or a fallback) and a working Starlark host pattern.
 
 ### Phase 1: Project skeleton + CLI [STATUS: TODO]
