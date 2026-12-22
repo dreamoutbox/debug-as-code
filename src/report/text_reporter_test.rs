@@ -3,6 +3,7 @@ use std::io::Write;
 use std::sync::Arc;
 use std::sync::Mutex;
 
+use crate::backend::StopOutcome;
 use crate::report::Reporter;
 use crate::report::TextReporter;
 use crate::script::StepKind;
@@ -39,6 +40,7 @@ fn formats_all_events_and_redacts_secrets() {
     redactor.register_secret("top-secret");
     let mut reporter = TextReporter::new(Box::new(buffer.clone()), redactor);
 
+    reporter.on_target_start("./bin/top-secret");
     reporter.on_stop("src/main.rs", 22, "verify_user");
     reporter.on_show("token", "\"top-secret\"");
     reporter.on_locals(&[
@@ -57,6 +59,9 @@ fn formats_all_events_and_redacts_secrets() {
         "verify_user (src/main.rs:27)".to_owned(),
         "main (token=top-secret)".to_owned(),
     ]);
+    reporter.on_target_stop(StopOutcome::Graceful);
+    reporter.on_target_stop(StopOutcome::ForceKilled);
+    reporter.on_target_stop(StopOutcome::ForceKilledAfterTimeout);
 
     let output = buffer.contents();
     assert!(
@@ -64,6 +69,7 @@ fn formats_all_events_and_redacts_secrets() {
         "secret leaked in reporter output:\n{output}"
     );
     let expected = "\
+START ./bin/****
 STOP src/main.rs:22 verify_user
 token = \"****\"
 LOCALS:
@@ -80,6 +86,9 @@ ERROR bad ****
 STACK:
   verify_user (src/main.rs:27)
   main (token=****)
+STOP_TARGET graceful
+STOP_TARGET killed
+STOP_TARGET killed (timeout)
 ";
     assert_eq!(output, expected);
 }

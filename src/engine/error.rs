@@ -26,15 +26,15 @@ pub enum EngineError {
     #[error("engine I/O error: {0}")]
     Io(#[from] io::Error),
 
-    /// `run()` was invoked before `target(...)`.
-    #[error("target() must be called before run()")]
+    /// `start()` was invoked before `target(...)`.
+    #[error("target() must be called before start()")]
     TargetNotSet,
 
-    /// Operation requires a live debug session started via `run()`.
-    #[error("debug session is not running; call run() first")]
+    /// Operation requires a live debug session started via `start()`.
+    #[error("debug session is not running; call start() first")]
     SessionNotRunning,
 
-    /// `run()` was called while a session is already active.
+    /// `start()` was called while a session is already active.
     #[error("debug session is already running")]
     SessionAlreadyRunning,
 

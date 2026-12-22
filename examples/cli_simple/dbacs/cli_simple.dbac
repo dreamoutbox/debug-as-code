@@ -10,16 +10,16 @@
 target(
     "../target/debug/cli_simple",
     backend = "lldb",
-    timeout = "15s",
+    timeout_ms = 15000,
 )
 
 breakpoint("../src/main.rs:27")
 breakpoint(function = "cli_simple::compute_score")
 
-run()
+start()
 
-stop = wait_break("../src/main.rs:27")
-print("stopped at:", stop.function, stop.file, stop.line)
+hit = wait_break("../src/main.rs:27")
+print("stopped at:", hit.function, hit.file, hit.line)
 
 show("user.name")
 show("token")

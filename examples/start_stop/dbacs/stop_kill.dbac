@@ -1,0 +1,22 @@
+# Minimal example demonstrating start() and immediate force-kill with stop(kill = True).
+#
+# Run with the fast helper script:
+#   ./examples/start_stop/debug.sh stop_kill
+#   ./examples/start_stop/debug.sh stop_kill --backend gdb
+# Or run directly after building fixtures:
+#   ./scripts/fixtures-build.sh
+#   dbac examples/start_stop/dbacs/stop_kill.dbac
+
+target(
+    "../target/debug/start_stop",
+    backend = "lldb",
+    timeout_ms = 15000,
+)
+
+breakpoint(function = "start_stop::tick")
+
+start()
+hit = wait_break()
+print("stopped in:", hit.function)
+show("step")
+stop(kill = True)

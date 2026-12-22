@@ -58,69 +58,27 @@ pub fn parse_file_line(spec: &str) -> Result<BreakLocation, ScriptError> {
     })
 }
 
-/// Parses a duration string with `ms`, `s`, or `m` suffix into a [`Duration`].
+/// Validates a positive integer duration in milliseconds and converts it to a [`Duration`].
 ///
-/// Rejects empty strings, zero values, negative values, fractional values, and unknown suffixes.
+/// Rejects zero and negative values.
 ///
 /// ```
 /// use std::time::Duration;
-/// use dbac::script::parse_duration;
+/// use dbac::script::parse_duration_ms;
 ///
-/// assert_eq!(parse_duration("500ms").unwrap(), Duration::from_millis(500));
-/// assert_eq!(parse_duration("30s").unwrap(), Duration::from_secs(30));
-/// assert_eq!(parse_duration("2m").unwrap(), Duration::from_secs(120));
+/// assert_eq!(parse_duration_ms(500).unwrap(), Duration::from_millis(500));
+/// assert_eq!(parse_duration_ms(30_000).unwrap(), Duration::from_secs(30));
+/// assert!(parse_duration_ms(0).is_err());
 /// ```
-pub fn parse_duration(spec: &str) -> Result<Duration, ScriptError> {
-    if spec.is_empty() {
+pub fn parse_duration_ms(ms: i64) -> Result<Duration, ScriptError> {
+    if ms <= 0 {
         return Err(ScriptError::InvalidDuration {
-            spec: spec.to_owned(),
-            reason: "must not be empty".to_owned(),
+            value: ms,
+            reason: "must be greater than zero".to_owned(),
         });
     }
 
-    // Check "ms" before "s"/"m" because "ms" ends with 's'.
-    let (digits, unit_ms): (&str, u64) = if let Some(prefix) = spec.strip_suffix("ms") {
-        (prefix, 1)
-    } else if let Some(prefix) = spec.strip_suffix('s') {
-        (prefix, 1_000)
-    } else if let Some(prefix) = spec.strip_suffix('m') {
-        (prefix, 60_000)
-    } else {
-        return Err(ScriptError::InvalidDuration {
-            spec: spec.to_owned(),
-            reason: "unknown or missing unit suffix".to_owned(),
-        });
-    };
-
-    if digits.is_empty() || !digits.chars().all(|ch| ch.is_ascii_digit()) {
-        return Err(ScriptError::InvalidDuration {
-            spec: spec.to_owned(),
-            reason: "amount must be a positive integer".to_owned(),
-        });
-    }
-
-    let amount = digits
-        .parse::<u64>()
-        .map_err(|err| ScriptError::InvalidDuration {
-            spec: spec.to_owned(),
-            reason: format!("amount out of range: {err}"),
-        })?;
-
-    if amount == 0 {
-        return Err(ScriptError::InvalidDuration {
-            spec: spec.to_owned(),
-            reason: "duration must be greater than zero".to_owned(),
-        });
-    }
-
-    let millis = amount
-        .checked_mul(unit_ms)
-        .ok_or_else(|| ScriptError::InvalidDuration {
-            spec: spec.to_owned(),
-            reason: "duration overflows supported range".to_owned(),
-        })?;
-
-    Ok(Duration::from_millis(millis))
+    Ok(Duration::from_millis(ms as u64))
 }
 
 /// Parses a debugger backend name (`"lldb"` or `"gdb"`).
@@ -139,18 +97,5 @@ pub fn parse_backend(name: &str) -> Result<BackendKind, ScriptError> {
         _ => Err(ScriptError::UnknownBackend {
             name: name.to_owned(),
         }),
-    }
-}
-
-/// Formats a [`Duration`] concisely using the largest exact unit among `m`, `s`, and `ms`.
-#[must_use]
-pub(crate) fn format_duration(duration: Duration) -> String {
-    let millis = duration.as_millis();
-    if millis > 0 && millis.is_multiple_of(60_000) {
-        format!("{}m", millis / 60_000)
-    } else if millis > 0 && millis.is_multiple_of(1_000) {
-        format!("{}s", millis / 1_000)
-    } else {
-        format!("{millis}ms")
     }
 }

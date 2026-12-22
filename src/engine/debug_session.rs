@@ -13,6 +13,7 @@ use std::time::Instant;
 
 use crate::backend::BackendAdapter;
 use crate::backend::ResolvedTarget;
+use crate::backend::StopOutcome;
 use crate::backend::adapter_for;
 use crate::backend::rustc_info;
 use crate::backend::variable_format;
@@ -37,6 +38,7 @@ use crate::script::TargetSpec;
 use crate::vars::Redactor;
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
+const DEFAULT_STOP_TIMEOUT: Duration = Duration::from_secs(5);
 const INTERRUPT_POLL_INTERVAL: Duration = Duration::from_millis(50);
 const MAX_DIAGNOSTIC_FRAMES: u32 = 20;
 
@@ -137,7 +139,7 @@ impl DebugSession {
         Ok(())
     }
 
-    /// Records a breakpoint to be installed when `run()` starts the adapter.
+    /// Records a breakpoint to be installed when `start()` launches the adapter.
     pub fn add_breakpoint(&mut self, location: BreakLocation) -> Result<(), EngineError> {
         if self.client.is_some() {
             return Err(EngineError::SessionAlreadyRunning);
@@ -147,7 +149,7 @@ impl DebugSession {
     }
 
     /// Spawns the configured backend adapter and starts the target debuggee.
-    pub fn run(&mut self) -> Result<(), EngineError> {
+    pub fn start(&mut self) -> Result<(), EngineError> {
         if self.client.is_some() {
             return Err(EngineError::SessionAlreadyRunning);
         }
@@ -214,11 +216,51 @@ impl DebugSession {
         )?;
         adapter.startup(&mut client, &resolved, &resolved_breakpoints, self.timeout)?;
 
+        let program_label = spec.program.clone();
         self.client = Some(client);
         self.adapter = Some(adapter);
         self.current_stop = None;
         self.last_return = None;
+        self.reporter.on_target_start(&program_label);
         Ok(())
+    }
+
+    /// Stops the live debuggee session (gracefully or via force-kill) while preserving
+    /// `target` and `breakpoints` so `start()` can be called again.
+    pub fn stop(
+        &mut self,
+        kill: bool,
+        timeout_override: Option<Duration>,
+    ) -> Result<StopOutcome, EngineError> {
+        if self.client.is_none() || self.adapter.is_none() {
+            return Err(EngineError::SessionNotRunning);
+        }
+        let Some(mut client) = self.client.take() else {
+            return Err(EngineError::SessionNotRunning);
+        };
+        let Some(adapter) = self.adapter.take() else {
+            return Err(EngineError::SessionNotRunning);
+        };
+
+        let stopped_thread_id = self.current_stop.take().map(|stop| stop.thread_id);
+        self.last_return = None;
+        for handle in self.curl_handles.drain(..) {
+            handle.kill();
+        }
+
+        let grace_timeout = timeout_override.unwrap_or(DEFAULT_STOP_TIMEOUT);
+        let outcome = adapter.stop_target(
+            &mut client,
+            stopped_thread_id,
+            kill,
+            grace_timeout,
+            &self.interrupted,
+        )?;
+        drop(client);
+        drop(adapter);
+
+        self.reporter.on_target_stop(outcome);
+        Ok(outcome)
     }
 
     /// Waits until the debuggee hits a breakpoint (optionally matching `location`).

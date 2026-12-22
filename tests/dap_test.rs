@@ -791,3 +791,164 @@ fn spawn_nonexistent_adapter_returns_io_error() {
         "spawning nonexistent adapter should return DapError::Io"
     );
 }
+
+#[test]
+fn process_event_captures_pid_while_preserving_event() {
+    let mut fake = spawn_fake_adapter(DapOptions::default(), |_reader, writer| {
+        send_json(
+            writer,
+            &json!({
+                "seq": 1,
+                "type": "event",
+                "event": "process",
+                "body": {
+                    "name": "/app",
+                    "systemProcessId": 4242,
+                    "isLocalProcess": true,
+                    "startMethod": "launch"
+                }
+            }),
+        );
+        send_json(
+            writer,
+            &json!({ "seq": 2, "type": "event", "event": "initialized" }),
+        );
+        Vec::new()
+    });
+
+    fake.client
+        .wait_for_initialized(Duration::from_secs(2))
+        .expect("initialized event");
+    assert_eq!(fake.client.debuggee_pid(), Some(4242));
+
+    let events = fake.client.drain_events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].event, "process");
+    fake.finish();
+}
+
+#[test]
+fn initialize_captures_supports_terminate_request() {
+    let mut supported_fake = spawn_fake_adapter(DapOptions::default(), |reader, writer| {
+        let req = recv_json(reader).expect("initialize request");
+        let seq = req["seq"].as_i64().expect("seq");
+        send_json(
+            writer,
+            &json!({
+                "seq": 1,
+                "type": "response",
+                "request_seq": seq,
+                "success": true,
+                "command": "initialize",
+                "body": { "supportsTerminateRequest": true }
+            }),
+        );
+        vec![req]
+    });
+
+    assert!(!supported_fake.client.supports_terminate_request());
+    supported_fake
+        .client
+        .initialize("gdb")
+        .expect("initialize should succeed");
+    assert!(supported_fake.client.supports_terminate_request());
+    supported_fake.finish();
+
+    let mut unsupported_fake = spawn_fake_adapter(DapOptions::default(), |reader, writer| {
+        let req = recv_json(reader).expect("initialize request");
+        let seq = req["seq"].as_i64().expect("seq");
+        send_json(
+            writer,
+            &json!({
+                "seq": 1,
+                "type": "response",
+                "request_seq": seq,
+                "success": true,
+                "command": "initialize",
+                "body": { "supportTerminateDebuggee": true }
+            }),
+        );
+        vec![req]
+    });
+
+    unsupported_fake
+        .client
+        .initialize("lldb")
+        .expect("initialize should succeed");
+    assert!(!unsupported_fake.client.supports_terminate_request());
+    unsupported_fake.finish();
+}
+
+#[test]
+fn terminate_request_serializes_and_handles_success() {
+    let mut fake = spawn_fake_adapter(DapOptions::default(), |reader, writer| {
+        let req = recv_json(reader).expect("terminate request");
+        let seq = req["seq"].as_i64().expect("seq");
+        send_json(
+            writer,
+            &json!({
+                "seq": 1,
+                "type": "response",
+                "request_seq": seq,
+                "success": true,
+                "command": "terminate"
+            }),
+        );
+        vec![req]
+    });
+
+    fake.client.terminate().expect("terminate should succeed");
+    let recorded = fake.finish();
+    assert_eq!(recorded.len(), 1);
+    assert_eq!(recorded[0]["command"], json!("terminate"));
+}
+
+#[test]
+fn wait_for_exit_handles_exited_terminated_and_timeout() {
+    let mut exited_fake = spawn_fake_adapter(DapOptions::default(), |_reader, writer| {
+        send_json(
+            writer,
+            &json!({ "seq": 1, "type": "event", "event": "exited", "body": { "exitCode": 0 } }),
+        );
+        Vec::new()
+    });
+    exited_fake
+        .client
+        .wait_for_exit(Duration::from_secs(2))
+        .expect("wait_for_exit should succeed on exited");
+    assert!(exited_fake.client.has_exited());
+    exited_fake
+        .client
+        .wait_for_exit(Duration::from_millis(10))
+        .expect("subsequent wait_for_exit should return immediately");
+    exited_fake.finish();
+
+    let mut terminated_fake = spawn_fake_adapter(DapOptions::default(), |_reader, writer| {
+        send_json(
+            writer,
+            &json!({ "seq": 1, "type": "event", "event": "terminated" }),
+        );
+        Vec::new()
+    });
+    terminated_fake
+        .client
+        .wait_for_exit(Duration::from_secs(2))
+        .expect("wait_for_exit should succeed on terminated");
+    assert!(terminated_fake.client.has_exited());
+    terminated_fake.finish();
+
+    let mut timeout_fake = spawn_fake_adapter(DapOptions::default(), |_reader, _writer| {
+        thread::sleep(Duration::from_millis(120));
+        Vec::new()
+    });
+    assert!(!timeout_fake.client.has_exited());
+    let err = timeout_fake
+        .client
+        .wait_for_exit(Duration::from_millis(40))
+        .expect_err("wait_for_exit should time out without exit event");
+    assert!(
+        matches!(err, DapError::Timeout { .. }),
+        "expected Timeout error, got {err:?}"
+    );
+    timeout_fake.finish();
+}

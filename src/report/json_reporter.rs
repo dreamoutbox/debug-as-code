@@ -1,6 +1,7 @@
 use std::io;
 use std::io::Write;
 
+use crate::backend::StopOutcome;
 use crate::report::ReportEvent;
 use crate::report::ReportVariable;
 use crate::report::Reporter;
@@ -47,6 +48,19 @@ impl JsonReporter {
 }
 
 impl Reporter for JsonReporter {
+    fn on_target_start(&mut self, program: &str) {
+        self.emit_event(&ReportEvent::TargetStart {
+            program: program.to_owned(),
+        });
+    }
+
+    fn on_target_stop(&mut self, outcome: StopOutcome) {
+        self.emit_event(&ReportEvent::TargetStop {
+            killed: outcome.killed(),
+            escalated: outcome.escalated(),
+        });
+    }
+
     fn on_stop(&mut self, file: &str, line: u32, function: &str) {
         self.emit_event(&ReportEvent::Stop {
             file: file.to_owned(),

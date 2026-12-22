@@ -9,7 +9,7 @@ use crate::script::RecordedAction;
 use crate::script::ScriptError;
 use crate::script::builtins::context::host_from_eval;
 use crate::script::builtins::context::require_non_empty;
-use crate::script::parse_duration;
+use crate::script::parse_duration_ms;
 use crate::script::parse_file_line;
 use crate::script::values::StopValue;
 
@@ -50,15 +50,15 @@ pub(crate) fn register_breakpoint_builtins(builder: &mut GlobalsBuilder) {
 
     fn wait_break(
         #[starlark(default = NoneOr::None)] location: NoneOr<&str>,
-        #[starlark(default = NoneOr::None)] timeout: NoneOr<&str>,
+        #[starlark(default = NoneOr::None)] timeout_ms: NoneOr<i32>,
         eval: &mut Evaluator<'_, '_, '_>,
     ) -> anyhow::Result<StopValue> {
         let parsed_location = match location.into_option() {
             Some(loc) => Some(parse_file_line(loc)?),
             None => None,
         };
-        let parsed_timeout = match timeout.into_option() {
-            Some(raw) => Some(parse_duration(raw)?),
+        let parsed_timeout = match timeout_ms.into_option() {
+            Some(raw) => Some(parse_duration_ms(i64::from(raw))?),
             None => None,
         };
 

@@ -6,11 +6,18 @@ use crate::vars::Redactor;
 /// Structured session event serialized by [`crate::report::JsonReporter`] as one NDJSON line.
 ///
 /// Every variant carries an `"event"` discriminator tag in `snake_case`:
-/// `stop`, `show`, `locals`, `step`, `return_value`, `resume`, `print`, `info`,
-/// `error`, `stack_trace`, or `action` (used in `--check` mode).
+/// `target_start`, `target_stop`, `stop`, `show`, `locals`, `step`, `return_value`,
+/// `resume`, `print`, `info`, `error`, `stack_trace`, or `action` (used in `--check` mode).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum ReportEvent {
+    TargetStart {
+        program: String,
+    },
+    TargetStop {
+        killed: bool,
+        escalated: bool,
+    },
     Stop {
         file: String,
         line: u32,
@@ -55,6 +62,13 @@ impl ReportEvent {
     #[must_use]
     pub fn redact(&self, redactor: &Redactor) -> Self {
         match self {
+            Self::TargetStart { program } => Self::TargetStart {
+                program: redactor.redact(program),
+            },
+            Self::TargetStop { killed, escalated } => Self::TargetStop {
+                killed: *killed,
+                escalated: *escalated,
+            },
             Self::Stop {
                 file,
                 line,

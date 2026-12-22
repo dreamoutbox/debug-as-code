@@ -76,7 +76,7 @@ fn parse_ndjson(stdout: &str) -> Vec<Value> {
 fn wait_http_timeout_exits_two_promptly() {
     let port = free_ephemeral_port();
     let script_path = temp_script_path("wait_http_timeout");
-    let script = format!("wait_http(\"http://127.0.0.1:{port}/health\", timeout = \"1s\")\n");
+    let script = format!("wait_http(\"http://127.0.0.1:{port}/health\", timeout_ms = 1000)\n");
     fs::write(&script_path, script).expect("failed to write timeout script");
 
     let start = Instant::now();
@@ -113,11 +113,11 @@ fn wait_break_timeout_on_running_server_exits_two_promptly() {
     let script_path = temp_script_path("wait_break_timeout");
     let script = format!(
         r#"
-target({program:?}, args = ["--port", "{port}"], backend = "lldb", timeout = "1s")
+target({program:?}, args = ["--port", "{port}"], backend = "lldb", timeout_ms = 1000)
 breakpoint(function = "nonexistent_never_hit_fn")
-run()
-wait_http("http://127.0.0.1:{port}/health", timeout = "5s")
-wait_break(timeout = "1s")
+start()
+wait_http("http://127.0.0.1:{port}/health", timeout_ms = 5000)
+wait_break(timeout_ms = 1000)
 "#,
         program = binary.to_string_lossy(),
     );
@@ -159,9 +159,9 @@ fn expect_failure_while_stopped_dumps_stack_and_locals_and_exits_one() {
         .expect("cli_simple main.rs path should resolve");
     let script_path = temp_script_path("expect_stopped");
     let script = format!(
-        r#"target({program:?}, backend = "lldb", timeout = "15s")
+        r#"target({program:?}, backend = "lldb", timeout_ms = 15000)
 breakpoint("{main_rs}:27")
-run()
+start()
 wait_break()
 expect(False, "boom")
 "#,
@@ -204,9 +204,9 @@ fn debuggee_early_exit_before_breakpoint_exits_two() {
     for backend in ["lldb", "gdb"] {
         let script_path = temp_script_path(&format!("early_exit_{backend}"));
         let script = format!(
-            r#"target({program:?}, backend = "{backend}", timeout = "10s")
+            r#"target({program:?}, backend = "{backend}", timeout_ms = 10000)
 breakpoint(function = "nonexistent_never_hit")
-run()
+start()
 wait_break()
 "#,
             program = binary.to_string_lossy(),
@@ -303,12 +303,12 @@ fn json_format_redacts_secrets_in_live_web_flow() {
     let script = format!(
         r#"
 PASS = secret_env("API_PASSWORD")
-target({program:?}, args = ["--port", "{port}"], env = {{"EXPECTED_PASSWORD": PASS}}, backend = "lldb", timeout = "15s")
+target({program:?}, args = ["--port", "{port}"], env = {{"EXPECTED_PASSWORD": PASS}}, backend = "lldb", timeout_ms = 15000)
 breakpoint(function = "web_server::verify_login")
-run()
+start()
 wait_http("{base_url}/health")
 req = curl(["-X", "POST", "{base_url}/login", "-u", "admin:" + PASS])
-stop = wait_break()
+hit = wait_break()
 show("username")
 print("using", PASS)
 resume()
@@ -363,9 +363,9 @@ fn check_mode_json_format_emits_redacted_actions() {
     let script_path = temp_script_path("check_json");
     let script = r#"
 PASS = secret_env("API_PASSWORD")
-target("./app", timeout = "5s")
+target("./app", timeout_ms = 5000)
 curl(["-u", "admin:" + PASS, "http://127.0.0.1:8080/login"])
-run()
+start()
 "#;
     fs::write(&script_path, script).expect("failed to write check json script");
 

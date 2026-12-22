@@ -61,8 +61,11 @@ fn examples_pass_check_mode() {
         "examples/cli_simple/dbacs/cli_simple.dbac",
         "examples/return_value/dbacs/primitive_return.dbac",
         "examples/return_value/dbacs/struct_return.dbac",
+        "examples/start_stop/dbacs/start_stop.dbac",
+        "examples/start_stop/dbacs/stop_kill.dbac",
         "examples/web_server/dbacs/web_login.dbac",
         "examples/web_server/dbacs/web_loop.dbac",
+        "examples/web_server/dbacs/web_restart.dbac",
     ] {
         let output = dbac_cmd()
             .args(["--check", script])
@@ -175,6 +178,71 @@ fn example_web_loop_runs_end_to_end() {
         !stderr.contains(EXAMPLE_SECRET),
         "secret leaked in stderr:\n{stderr}"
     );
+}
+
+#[test]
+fn example_web_restart_runs_end_to_end() {
+    let (output, stdout, stderr) = run_web_example("examples/web_server/dbacs/web_restart.dbac");
+    assert!(
+        output.status.success(),
+        "examples/web_server/dbacs/web_restart.dbac exited with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
+        output.status
+    );
+    assert!(
+        stdout.contains("STOP_TARGET graceful") && stdout.contains("STOP_TARGET killed"),
+        "expected graceful and killed target stop events in stdout:\n{stdout}"
+    );
+    assert!(
+        stdout.contains("restart cycle completed"),
+        "expected restart completion message in stdout:\n{stdout}"
+    );
+    assert!(
+        !stdout.contains(EXAMPLE_SECRET) && !stderr.contains(EXAMPLE_SECRET),
+        "secret leaked in web_restart output"
+    );
+}
+
+#[test]
+fn example_start_stop_runs_on_lldb_and_gdb() {
+    ensure_fixture_built("start_stop");
+
+    for backend in ["lldb", "gdb"] {
+        let start_stop_script = "examples/start_stop/dbacs/start_stop.dbac";
+        let output = dbac_cmd()
+            .args(["--backend", backend, start_stop_script])
+            .output()
+            .expect("failed to execute start_stop example");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success(),
+            "{start_stop_script} ({backend}) exited with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
+            output.status
+        );
+        assert!(
+            stdout.contains("STOP_TARGET graceful")
+                && stdout.contains("STOP_TARGET killed")
+                && stdout.contains("start_stop example finished"),
+            "{start_stop_script} ({backend}) unexpected stdout:\n{stdout}"
+        );
+
+        let kill_script = "examples/start_stop/dbacs/stop_kill.dbac";
+        let kill_output = dbac_cmd()
+            .args(["--backend", backend, kill_script])
+            .output()
+            .expect("failed to execute stop_kill example");
+        let kill_stdout = String::from_utf8_lossy(&kill_output.stdout);
+        let kill_stderr = String::from_utf8_lossy(&kill_output.stderr);
+        assert!(
+            kill_output.status.success(),
+            "{kill_script} ({backend}) exited with {:?}\nstdout:\n{kill_stdout}\nstderr:\n{kill_stderr}",
+            kill_output.status
+        );
+        assert!(
+            kill_stdout.contains("STOP_TARGET killed"),
+            "{kill_script} ({backend}) expected STOP_TARGET killed in stdout:\n{kill_stdout}"
+        );
+    }
 }
 
 #[test]

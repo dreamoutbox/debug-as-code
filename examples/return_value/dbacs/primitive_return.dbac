@@ -10,12 +10,12 @@
 target(
     "../target/debug/return_value",
     backend = "lldb",
-    timeout = "15s",
+    timeout_ms = 15000,
 )
 
 breakpoint(function = "return_value::add")
 
-run()
+start()
 wait_break()
 
 result = step_out()

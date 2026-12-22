@@ -40,9 +40,14 @@ examples/
     dbacs/primitive_return.dbac
     dbacs/struct_return.dbac
     debug.sh
+  start_stop/      # Start, graceful stop, restart, and stop(kill = True)
+    dbacs/start_stop.dbac
+    dbacs/stop_kill.dbac
+    debug.sh
   web_server/      # Axum server triggered with background curl requests
     dbacs/web_login.dbac
     dbacs/web_loop.dbac
+    dbacs/web_restart.dbac
     debug.sh
 ```
 
@@ -58,9 +63,15 @@ Run via each example's `debug.sh` helper:
 ./examples/return_value/debug.sh struct_return
 ./examples/return_value/debug.sh struct_return --backend gdb
 
-# Web server login and loop examples (defaults API_PASSWORD=demo-secret)
+# Start, graceful stop, restart, and force-kill examples
+./examples/start_stop/debug.sh
+./examples/start_stop/debug.sh stop_kill
+./examples/start_stop/debug.sh start_stop --backend gdb
+
+# Web server login, loop, and start/stop/restart examples (defaults API_PASSWORD=demo-secret)
 ./examples/web_server/debug.sh
 ./examples/web_server/debug.sh web_loop
+./examples/web_server/debug.sh web_restart
 ```
 
 Or build once and invoke `dbac` directly:
@@ -83,6 +94,7 @@ Or build once and invoke `dbac` directly:
 # Web server examples (secrets come from the environment)
 API_PASSWORD=demo-secret ./target/debug/dbac examples/web_server/dbacs/web_login.dbac
 API_PASSWORD=demo-secret ./target/debug/dbac examples/web_server/dbacs/web_loop.dbac
+API_PASSWORD=demo-secret ./target/debug/dbac examples/web_server/dbacs/web_restart.dbac
 
 # Emit structured NDJSON output for CI
 ./target/debug/dbac --format json examples/cli_simple/dbacs/cli_simple.dbac
@@ -114,33 +126,97 @@ dbac [OPTIONS] <SCRIPT>
 
 All relative paths in `target(...)` (`program`, `cwd`) and
 `breakpoint("file:line")` resolve relative to the directory containing the
-`.dbac` script. Durations accept positive integers with `ms`, `s`, or `m`
-suffixes (for example `"500ms"`, `"15s"`, `"2m"`).
+`.dbac` script. All timeout and sleep durations are positive integers in
+milliseconds (`timeout_ms`, `duration_ms`).
 
-| Builtin | Returns | Description |
-| --- | --- | --- |
-| `env(name, default = None)` | `str` | Read environment variable `name`, or `default` if unset. Fails in live mode if unset and no default is given. |
-| `secret_env(name)` | `str` | Read required secret environment variable `name` and register it for redaction as `****`. |
-| `target(program, args = [], env = {}, cwd = None, backend = "lldb", timeout = "30s")` | `None` | Configure the debuggee binary, arguments, environment, working directory, backend (`"lldb"` or `"gdb"`), and default timeout. |
-| `breakpoint(location = None, function = None)` | `None` | Register a breakpoint by `location = "file:line"` (positional or keyword) or `function = "name"`. Pass exactly one. |
-| `run()` | `None` | Spawn the debugger adapter, launch the target, register breakpoints, and start execution. |
-| `wait_break(location = None, timeout = None)` | `Stop` | Wait for the next breakpoint stop (optionally matching a `"file:line"` location and overriding timeout). |
-| `wait_http(url, timeout = None)` | `None` | Poll `url` with `curl` until it succeeds or the timeout expires. |
-| `sleep(duration)` | `None` | Pause script execution for `duration` (e.g. `"250ms"`, `"2s"`). |
-| `show(expr)` | `None` | Evaluate `expr` in the current frame and emit it to the reporter. |
-| `value(expr)` | `str` | Evaluate `expr` in the current frame and return its formatted value as a string. |
-| `show_locals()` | `None` | Emit variables from the backend's local scopes (`Locals` on `lldb`, `Arguments`/`Locals` on `gdb`). |
-| `step_over()` | `None` | Step over the current line and emit the new stop location. |
-| `step_into()` | `None` | Step into the call on the current line and emit the new stop location. |
-| `step_out()` | `str` | Step out of the current frame, emit and return the captured return value (empty string if unavailable). |
-| `last_return()` | `str` | Return the return value captured by the most recent `step_out()` (empty string if none). |
-| `resume()` | `None` | Continue target execution after a stop. |
-| `curl(args)` | `Request` | Spawn `curl` asynchronously with the non-empty argument list `args`. |
-| `expect(cond, message = "")` | `None` | Assert `cond` is true. Fails with exit code `1` and script location in live mode if false. |
+```python
+# Read environment variable `name`, or `default` if unset.
+# Returns `str`. Fails in live mode if unset and no default is given.
+port = env("PORT", default = "8080")
+
+# Read required secret environment variable `name` and register it for redaction as `****`.
+# Returns `str`.
+password = secret_env("API_PASSWORD")
+
+# Configure the debuggee binary, arguments, environment, working directory,
+# backend ("lldb" or "gdb"), and default timeout in milliseconds (default 30000).
+target(
+    "../target/debug/my_app",
+    args = ["--port", port],
+    env = {"API_PASSWORD": password},
+    cwd = None,
+    backend = "lldb",
+    timeout_ms = 15000,
+)
+
+# Register a breakpoint by "file:line" (positional or keyword) or function name.
+# Pass exactly one of `location` or `function`.
+breakpoint("../src/main.rs:27")
+breakpoint(function = "my_app::handle_login")
+
+# Spawn the debugger adapter, launch the target, register breakpoints, and start execution.
+start()
+
+# Poll `url` with curl until it succeeds or `timeout_ms` expires (uses target default if None).
+wait_http("http://127.0.0.1:8080/health", timeout_ms = 5000)
+
+# Pause script execution for `duration_ms` milliseconds.
+sleep(250)
+
+# Spawn curl asynchronously with a non-empty argument list.
+# Returns a `Request` handle whose `.wait()` returns `Response`.
+req = curl(["-X", "POST", "http://127.0.0.1:8080/login", "-u", "admin:" + password])
+
+# Wait for the next breakpoint stop (optionally matching "file:line" and overriding timeout_ms).
+# Returns a `Stop` value with `.file`, `.line`, and `.function`.
+hit = wait_break("../src/main.rs:27", timeout_ms = 5000)
+
+# Evaluate `expr` in the current frame and emit it to the reporter.
+show("username")
+
+# Evaluate `expr` in the current frame and return its formatted value as `str`.
+user_name = value("username")
+
+# Emit variables from the backend's local scopes (`Locals` on lldb, `Arguments`/`Locals` on gdb).
+show_locals()
+
+# Step over the current line and emit the new stop location.
+step_over()
+
+# Step into the call on the current line and emit the new stop location.
+step_into()
+
+# Step out of the current frame, emit and return the captured return value as `str`.
+ret = step_out()
+
+# Return the return value captured by the most recent `step_out()` (empty string if none).
+prev = last_return()
+
+# Continue target execution after a stop.
+resume()
+
+# Wait for a background curl request to finish.
+# Returns `Response` with `.status`, `.body`, and `.duration_ms`.
+resp = req.wait()
+
+# Assert `cond` is true. Fails with exit code 1 and script location in live mode if false.
+expect(resp.status == 200, "login should return HTTP 200")
+
+# Stop the running target gracefully (default timeout_ms is 5000 before escalating to kill).
+# Preserves `target` and `breakpoints` so `start()` can restart the target.
+stop(timeout_ms = 2000)
+
+# Force-kill the running target immediately.
+stop(kill = True)
+```
 
 Note for `gdb` 15+: use fully-qualified Rust function names such as
 `breakpoint(function = "simple::compute_score")` because bare function names
 can remain pending. `lldb-dap` accepts both bare and qualified names.
+
+Note on variable names: avoid assigning a script variable named `stop`
+(use e.g. `hit = wait_break()`), because it shadows the `stop()` builtin in
+that script.
 
 ### Return Value Types
 
@@ -168,6 +244,8 @@ discriminator field:
 
 | Event | Fields |
 | --- | --- |
+| `target_start` | `program` |
+| `target_stop` | `killed`, `escalated` |
 | `stop` | `file`, `line`, `function` |
 | `show` | `expr`, `value` |
 | `locals` | `variables` (array of `{name, value}`) |

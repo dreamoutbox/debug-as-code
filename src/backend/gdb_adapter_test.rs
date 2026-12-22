@@ -45,6 +45,8 @@ fn args_include_rust_pretty_printer_and_source_substitution_flags() {
         vec![
             "-i",
             "dap",
+            "-iex",
+            "handle SIGTERM nostop pass",
             "--directory=toolchain/lib/rustlib/etc",
             "-iex",
             "add-auto-load-safe-path toolchain/lib/rustlib/etc",
@@ -66,6 +68,8 @@ fn args_omit_substitute_path_when_commit_or_src_missing() {
         vec![
             "-i",
             "dap",
+            "-iex",
+            "handle SIGTERM nostop pass",
             "--directory=toolchain/lib/rustlib/etc",
             "-iex",
             "add-auto-load-safe-path toolchain/lib/rustlib/etc",
@@ -76,7 +80,10 @@ fn args_omit_substitute_path_when_commit_or_src_missing() {
 #[test]
 fn args_and_env_minimal_when_etc_dir_missing() {
     let adapter = GdbAdapter::with_rust_paths(None, Some("abc123".to_owned()), None);
-    assert_eq!(adapter.args(), vec!["-i", "dap"]);
+    assert_eq!(
+        adapter.args(),
+        vec!["-i", "dap", "-iex", "handle SIGTERM nostop pass"]
+    );
     assert!(adapter.adapter_env().is_empty());
 }
 

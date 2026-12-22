@@ -33,7 +33,6 @@ pub(crate) use redacting_print_handler::RedactingPrintHandler;
 pub(crate) use script_host::ScriptHost;
 pub use step_kind::StepKind;
 pub use target_spec::TargetSpec;
-pub(crate) use validation::format_duration;
 pub use validation::parse_backend;
-pub use validation::parse_duration;
+pub use validation::parse_duration_ms;
 pub use validation::parse_file_line;

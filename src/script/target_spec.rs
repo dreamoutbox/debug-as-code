@@ -3,7 +3,6 @@ use std::fmt;
 use std::time::Duration;
 
 use crate::script::BackendKind;
-use crate::script::format_duration;
 
 /// Debuggee launch configuration declared by `target(...)`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,11 +19,11 @@ impl fmt::Display for TargetSpec {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "target({}, args={:?}, backend={}, timeout={}",
+            "target({}, args={:?}, backend={}, timeout_ms={}",
             self.program,
             self.args,
             self.backend,
-            format_duration(self.timeout),
+            self.timeout.as_millis(),
         )?;
         if !self.env.is_empty() {
             write!(f, ", env={:?}", self.env)?;

@@ -13,7 +13,7 @@ use crate::script::TargetSpec;
 use crate::script::builtins::context::host_from_eval;
 use crate::script::builtins::context::require_non_empty;
 use crate::script::parse_backend;
-use crate::script::parse_duration;
+use crate::script::parse_duration_ms;
 
 #[starlark_module]
 pub(crate) fn register_target_builtins(builder: &mut GlobalsBuilder) {
@@ -23,12 +23,12 @@ pub(crate) fn register_target_builtins(builder: &mut GlobalsBuilder) {
         #[starlark(default = UnpackDictEntries::default())] env: UnpackDictEntries<String, String>,
         #[starlark(default = NoneOr::None)] cwd: NoneOr<&str>,
         #[starlark(default = "lldb")] backend: &str,
-        #[starlark(default = "30s")] timeout: &str,
+        #[starlark(default = 30_000)] timeout_ms: i32,
         eval: &mut Evaluator<'_, '_, '_>,
     ) -> anyhow::Result<NoneType> {
         require_non_empty("target", "program", program)?;
         let parsed_backend = parse_backend(backend)?;
-        let parsed_timeout = parse_duration(timeout)?;
+        let parsed_timeout = parse_duration_ms(i64::from(timeout_ms))?;
         let cwd_owned = match cwd.into_option() {
             Some(path) => Some(require_non_empty("target", "cwd", path)?.to_owned()),
             None => None,
@@ -51,10 +51,28 @@ pub(crate) fn register_target_builtins(builder: &mut GlobalsBuilder) {
         Ok(NoneType)
     }
 
-    fn run(eval: &mut Evaluator<'_, '_, '_>) -> anyhow::Result<NoneType> {
+    fn start(eval: &mut Evaluator<'_, '_, '_>) -> anyhow::Result<NoneType> {
         let host = host_from_eval(eval)?;
-        host.with_live_session(|session| session.run())?;
-        host.record(RecordedAction::Run);
+        host.with_live_session(|session| session.start())?;
+        host.record(RecordedAction::Start);
+        Ok(NoneType)
+    }
+
+    fn stop(
+        #[starlark(default = false)] kill: bool,
+        #[starlark(default = NoneOr::None)] timeout_ms: NoneOr<i32>,
+        eval: &mut Evaluator<'_, '_, '_>,
+    ) -> anyhow::Result<NoneType> {
+        let parsed_timeout = match timeout_ms.into_option() {
+            Some(raw) => Some(parse_duration_ms(i64::from(raw))?),
+            None => None,
+        };
+        let host = host_from_eval(eval)?;
+        host.with_live_session(|session| session.stop(kill, parsed_timeout))?;
+        host.record(RecordedAction::Stop {
+            kill,
+            timeout: parsed_timeout,
+        });
         Ok(NoneType)
     }
 

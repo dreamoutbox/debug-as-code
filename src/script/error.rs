@@ -13,11 +13,9 @@ pub enum ScriptError {
     #[error("invalid breakpoint location '{spec}': {reason}")]
     InvalidLocation { spec: String, reason: String },
 
-    /// Invalid duration string.
-    #[error(
-        "invalid duration '{spec}': {reason} (expected positive integer with ms, s, or m suffix)"
-    )]
-    InvalidDuration { spec: String, reason: String },
+    /// Invalid duration value in milliseconds.
+    #[error("invalid duration {value}ms: {reason} (expected positive integer milliseconds)")]
+    InvalidDuration { value: i64, reason: String },
 
     /// Unknown debugger backend name.
     #[error("unknown backend '{name}': expected 'lldb' or 'gdb'")]

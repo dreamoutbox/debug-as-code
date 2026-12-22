@@ -129,7 +129,7 @@ Delve ships a native DAP server (`dlv dap`).
      `variable_format::format_variable_value()` for struct returns.
 3. Build your Go fixture with `-gcflags="all=-N -l"` so optimizations and
    inlining do not hide locals or break `step_out()`.
-4. Keep `DebugSession` path resolution in mind: `DebugSession::run()` calls
+4. Keep `DebugSession` path resolution in mind: `DebugSession::start()` calls
    `rustc_info::resolve_path()` to turn relative `program`, `cwd`, and
    `file:line` paths into canonical paths before calling `adapter.startup()`.
 

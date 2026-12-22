@@ -22,19 +22,19 @@ target(
     args = ["--port", PORT],
     env = {"EXPECTED_PASSWORD": PASS},
     backend = "lldb",
-    timeout = "15s",
+    timeout_ms = 15000,
 )
 
 breakpoint(function = "web_server::verify_login")
 
-run()
+start()
 wait_http(BASE + "/health")
 
 login = curl(["-X", "POST", BASE + "/login", "-u", USER + ":" + PASS])
 
-stop = wait_break()
+hit = wait_break()
 show("username")
-print("stopped in", stop.function)
+print("stopped in", hit.function)
 resume()
 
 resp = login.wait()

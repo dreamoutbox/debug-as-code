@@ -28,6 +28,7 @@ impl StreamCloseReason {
 pub(crate) struct EventState {
     pub(crate) events: VecDeque<DapEvent>,
     pub(crate) close_reason: Option<StreamCloseReason>,
+    pub(crate) exited: bool,
 }
 
 impl EventState {

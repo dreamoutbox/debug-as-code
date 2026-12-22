@@ -3,9 +3,8 @@ use std::time::Duration;
 
 use crate::script::BackendKind;
 use crate::script::BreakLocation;
-use crate::script::format_duration;
 use crate::script::parse_backend;
-use crate::script::parse_duration;
+use crate::script::parse_duration_ms;
 use crate::script::parse_file_line;
 
 #[test]
@@ -63,48 +62,26 @@ fn parse_file_line_rejects_invalid_specs() {
 }
 
 #[test]
-fn parse_duration_accepts_supported_units() {
+fn parse_duration_ms_accepts_positive_integers() {
+    assert_eq!(parse_duration_ms(1).expect("1ms"), Duration::from_millis(1));
     assert_eq!(
-        parse_duration("500ms").expect("500ms"),
+        parse_duration_ms(500).expect("500ms"),
         Duration::from_millis(500)
     );
-    assert_eq!(parse_duration("30s").expect("30s"), Duration::from_secs(30));
-    assert_eq!(parse_duration("2m").expect("2m"), Duration::from_secs(120));
+    assert_eq!(
+        parse_duration_ms(30_000).expect("30000ms"),
+        Duration::from_secs(30)
+    );
 }
 
 #[test]
-fn parse_duration_rejects_invalid_specs() {
-    let invalid = [
-        "",
-        "abc",
-        "30",
-        "0ms",
-        "0s",
-        "0m",
-        "-5ms",
-        "+5s",
-        "1.5s",
-        "10h",
-        "ms",
-        "s",
-        "m",
-        "999999999999999999m",
-    ];
-    for spec in invalid {
+fn parse_duration_ms_rejects_zero_and_negative() {
+    for ms in [0, -1, -500] {
         assert!(
-            parse_duration(spec).is_err(),
-            "expected parse_duration({spec:?}) to fail"
+            parse_duration_ms(ms).is_err(),
+            "expected parse_duration_ms({ms}) to fail"
         );
     }
-}
-
-#[test]
-fn format_duration_picks_exact_largest_unit() {
-    assert_eq!(format_duration(Duration::from_millis(500)), "500ms");
-    assert_eq!(format_duration(Duration::from_millis(1500)), "1500ms");
-    assert_eq!(format_duration(Duration::from_secs(30)), "30s");
-    assert_eq!(format_duration(Duration::from_secs(90)), "90s");
-    assert_eq!(format_duration(Duration::from_secs(120)), "2m");
 }
 
 #[test]

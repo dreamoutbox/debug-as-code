@@ -103,15 +103,15 @@ fn gdb_script_backend_runs_simple_without_cli_override() {
     let script_path = temp_script_path("gdb_simple_native");
     let script = format!(
         r#"
-target({program:?}, backend = "gdb", timeout = "15s")
+target({program:?}, backend = "gdb", timeout_ms = 15000)
 
 breakpoint("{main_rs}:27")
 breakpoint(function = "cli_simple::compute_score")
 
-run()
+start()
 
-stop = wait_break("{main_rs}:27")
-print("stopped at:", stop.function, stop.file, stop.line)
+hit = wait_break("{main_rs}:27")
+print("stopped at:", hit.function, hit.file, hit.line)
 show("user.name")
 show("token")
 show("greeting")

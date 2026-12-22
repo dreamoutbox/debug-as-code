@@ -1,6 +1,7 @@
 use std::env;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use serde_json::Map;
@@ -10,8 +11,10 @@ use serde_json::json;
 use crate::backend::BackendAdapter;
 use crate::backend::BackendError;
 use crate::backend::ResolvedTarget;
+use crate::backend::StopOutcome;
 use crate::backend::breakpoints;
 use crate::backend::rustc_info;
+use crate::backend::termination;
 use crate::backend::variable_format;
 use crate::dap::DapClient;
 use crate::dap::Variable;
@@ -73,7 +76,12 @@ impl BackendAdapter for GdbAdapter {
     }
 
     fn args(&self) -> Vec<String> {
-        let mut args = vec!["-i".to_owned(), "dap".to_owned()];
+        let mut args = vec![
+            "-i".to_owned(),
+            "dap".to_owned(),
+            "-iex".to_owned(),
+            "handle SIGTERM nostop pass".to_owned(),
+        ];
 
         if let Some(etc_dir) = self.etc_dir.as_ref() {
             let etc_str = etc_dir.to_string_lossy();
@@ -167,6 +175,41 @@ impl BackendAdapter for GdbAdapter {
         } else {
             Ok(Some(formatted))
         }
+    }
+
+    fn stop_target(
+        &self,
+        client: &mut DapClient,
+        stopped_thread_id: Option<i64>,
+        kill: bool,
+        grace_timeout: Duration,
+        interrupted: &AtomicBool,
+    ) -> Result<StopOutcome, BackendError> {
+        if kill {
+            return Ok(termination::force_kill_session(client));
+        }
+        if client.has_exited() {
+            return Ok(termination::disconnect_already_exited(client));
+        }
+        if client.supports_terminate_request() {
+            if let Err(err) = client.terminate() {
+                tracing::debug!(
+                    target: "backend.gdb",
+                    %err,
+                    "DAP terminate returned error; waiting/escalating"
+                );
+            }
+            return termination::finish_graceful_or_escalate(client, grace_timeout, interrupted);
+        }
+        if client.debuggee_pid().is_some() {
+            return termination::sigterm_and_wait(
+                client,
+                stopped_thread_id,
+                grace_timeout,
+                interrupted,
+            );
+        }
+        Ok(termination::disconnect_already_exited(client))
     }
 }
 

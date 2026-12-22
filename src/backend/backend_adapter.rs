@@ -1,9 +1,11 @@
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use serde_json::Value;
 
 use crate::backend::BackendError;
 use crate::backend::ResolvedTarget;
+use crate::backend::StopOutcome;
 use crate::dap::DapClient;
 use crate::dap::Variable;
 use crate::script::BackendKind;
@@ -45,4 +47,14 @@ pub trait BackendAdapter {
         frame_id: i64,
         locals: &[Variable],
     ) -> Result<Option<String>, BackendError>;
+
+    /// Stops the live debugged target, either gracefully (with timeout escalation) or by force-kill.
+    fn stop_target(
+        &self,
+        client: &mut DapClient,
+        stopped_thread_id: Option<i64>,
+        kill: bool,
+        grace_timeout: Duration,
+        interrupted: &AtomicBool,
+    ) -> Result<StopOutcome, BackendError>;
 }

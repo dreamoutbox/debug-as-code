@@ -34,7 +34,7 @@ use crate::vars::VarStore;
 /// use std::path::Path;
 /// use dbac::script::check_script;
 ///
-/// let actions = check_script(Path::new("example.dbac"), "run()\n").unwrap();
+/// let actions = check_script(Path::new("example.dbac"), "start()\n").unwrap();
 /// assert_eq!(actions.len(), 1);
 /// ```
 pub fn check_script(path: &Path, source: &str) -> Result<Vec<RecordedAction>, ScriptError> {

@@ -320,3 +320,19 @@ let output = Module::with_temp_heap(|module| -> anyhow::Result<String> {
 9. **Build environment note**: The local shell had `RUSTC_WRAPPER=sccache` configured; in offline/sandboxed builds where the sccache daemon is unreachable, `RUSTC_WRAPPER="" cargo ...` builds cleanly.
 10. **Pin `starlark` version**: `starlark` has breaking API changes across minor releases (`0.13` -> `0.14`). Pin `starlark = "0.14.3"` (or exact minor) in `Cargo.toml`.
 11. **Optional `derive_more`**: Not required for `starlark_simple_value!`; implementing `std::fmt::Display` directly avoids an extra proc-macro dependency.
+
+---
+
+## Target Stop and Kill Behavior
+
+Verified against `examples/web_server` (`axum` + `tokio`, debug build):
+
+| Backend | `supportsTerminateRequest` | `supportTerminateDebuggee` | `process.systemProcessId` | Graceful Stop Mechanism |
+|---|---|---|---|---|
+| `lldb-dap` (LLVM 19.1.1) | Not advertised | `true` | Emitted during `launch` | Pass `postRunCommands: ["process handle SIGTERM -p true -s false"]` in `launch`, continue if stopped, send `SIGTERM` to PID |
+| `gdb -i dap` (GNU 15.1) | `true` | `true` | Emitted during `launch` | Pass `-iex "handle SIGTERM nostop pass"`, send DAP `terminate` request |
+
+Notes:
+- On `lldb-dap` 19.1.1, `postRunCommands: ["process handle SIGTERM -p true -s false"]` lets external `SIGTERM` pass directly to the debuggee without pausing in the debugger; `kill -TERM <pid>` produces `event exited` followed by `event terminated`.
+- On `gdb -i dap` 15.1, DAP `terminate` stops all threads cleanly and emits `event exited`, `event terminated`, and `response terminate (success: true)`.
+- If graceful exit times out (or when `stop(kill = True)` is requested), escalate with `SIGKILL` to the debuggee PID (when known), bounded `disconnect(terminateDebuggee = true)`, and adapter process reap.

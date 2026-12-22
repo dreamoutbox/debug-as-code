@@ -9,6 +9,7 @@ use crate::dap::DapResponse;
 use crate::dap::DapReverseRequest;
 use crate::dap::EvaluateResult;
 use crate::dap::OutputEvent;
+use crate::dap::ProcessEvent;
 use crate::dap::RedactorFn;
 use crate::dap::Scope;
 use crate::dap::StackFrame;
@@ -35,6 +36,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicI64;
+use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::sync::mpsc::RecvTimeoutError;
@@ -48,6 +50,7 @@ type SharedWriter = Arc<Mutex<Box<dyn Write + Send>>>;
 
 const CLIENT_ID: &str = "dbac";
 const EVENT_INITIALIZED: &str = "initialized";
+const EVENT_PROCESS: &str = "process";
 const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Connects to a DAP adapter over stdio and exposes typed request/event methods.
@@ -56,6 +59,8 @@ pub struct DapClient {
     next_seq: Arc<AtomicI64>,
     pending: PendingMap,
     event_hub: Arc<EventHub>,
+    debuggee_pid: Arc<AtomicU32>,
+    supports_terminate_request: bool,
     options: DapOptions,
     redactor: RedactorFn,
     _reader_thread: Option<JoinHandle<()>>,
@@ -130,6 +135,7 @@ impl DapClient {
         let next_seq = Arc::new(AtomicI64::new(1));
         let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
         let event_hub = Arc::new(EventHub::new());
+        let debuggee_pid = Arc::new(AtomicU32::new(0));
         let redactor = options.resolved_redactor();
 
         let reader_thread = spawn_reader_loop(
@@ -138,6 +144,7 @@ impl DapClient {
             Arc::clone(&next_seq),
             Arc::clone(&pending),
             Arc::clone(&event_hub),
+            Arc::clone(&debuggee_pid),
             Arc::clone(&redactor),
             options.verbose,
             options.traffic_sink.as_ref().map(Arc::clone),
@@ -148,6 +155,8 @@ impl DapClient {
             next_seq,
             pending,
             event_hub,
+            debuggee_pid,
+            supports_terminate_request: false,
             options,
             redactor,
             _reader_thread: Some(reader_thread),
@@ -167,7 +176,12 @@ impl DapClient {
             "supportsVariableType": true,
         });
         let response = self.send_request("initialize", Some(args))?;
-        Ok(response.body.unwrap_or(Value::Null))
+        let body = response.body.unwrap_or(Value::Null);
+        self.supports_terminate_request = body
+            .get("supportsTerminateRequest")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        Ok(body)
     }
 
     /// Sends DAP `launch` with backend-specific launch arguments.
@@ -289,12 +303,55 @@ impl DapClient {
         Ok(())
     }
 
+    /// Returns the OS process ID of the launched debuggee, if reported by a `process` event.
+    #[must_use]
+    pub fn debuggee_pid(&self) -> Option<u32> {
+        let pid = self.debuggee_pid.load(Ordering::SeqCst);
+        if pid == 0 { None } else { Some(pid) }
+    }
+
+    /// Returns `true` if the adapter advertised `supportsTerminateRequest` in `initialize`.
+    #[must_use]
+    pub fn supports_terminate_request(&self) -> bool {
+        self.supports_terminate_request
+    }
+
+    /// Returns `true` once the adapter has emitted an `exited` or `terminated` event.
+    #[must_use]
+    pub fn has_exited(&self) -> bool {
+        self.event_hub.has_exited()
+    }
+
+    /// Sends DAP `terminate` using a short bounded timeout so graceful stop cannot hang.
+    pub fn terminate(&mut self) -> Result<(), DapError> {
+        let timeout = self.options.request_timeout.min(DISCONNECT_TIMEOUT);
+        self.send_request_with_timeout("terminate", None, timeout)?;
+        Ok(())
+    }
+
+    /// Waits until an `exited` or `terminated` event is observed or `timeout` elapses.
+    pub fn wait_for_exit(&mut self, timeout: Duration) -> Result<(), DapError> {
+        self.event_hub.wait_for_exit(timeout)
+    }
+
     /// Disconnects from the debug adapter using a short bounded timeout so teardown cannot hang.
     pub fn disconnect(&mut self, terminate_debuggee: bool) -> Result<(), DapError> {
         let args = json!({ "terminateDebuggee": terminate_debuggee });
         let timeout = self.options.request_timeout.min(DISCONNECT_TIMEOUT);
         self.send_request_with_timeout("disconnect", Some(args), timeout)?;
         Ok(())
+    }
+
+    /// Force-kills and reaps the spawned adapter subprocess if it is still running.
+    pub fn force_kill_adapter(&mut self) {
+        let Some(mut child) = self.child.take() else {
+            return;
+        };
+        // Best-effort termination and reaping of a spawned adapter process.
+        if let Ok(None) = child.try_wait() {
+            let _ = child.kill(); // Ignore error if process exited between try_wait and kill.
+        }
+        let _ = child.wait(); // Best-effort reap to avoid leaving a zombie process.
     }
 
     /// Waits for the first event named `name`, keeping unrelated events buffered.
@@ -418,6 +475,7 @@ fn spawn_reader_loop<R: Read + Send + 'static>(
     next_seq: Arc<AtomicI64>,
     pending: PendingMap,
     event_hub: Arc<EventHub>,
+    debuggee_pid: Arc<AtomicU32>,
     redactor: RedactorFn,
     verbose: bool,
     traffic_sink: Option<TrafficSinkFn>,
@@ -430,6 +488,7 @@ fn spawn_reader_loop<R: Read + Send + 'static>(
             &next_seq,
             &pending,
             &event_hub,
+            &debuggee_pid,
             &redactor,
             verbose,
             traffic_sink.as_ref(),
@@ -446,6 +505,7 @@ fn run_reader_loop<R: BufRead>(
     next_seq: &AtomicI64,
     pending: &PendingMap,
     event_hub: &EventHub,
+    debuggee_pid: &AtomicU32,
     redactor: &RedactorFn,
     verbose: bool,
     traffic_sink: Option<&TrafficSinkFn>,
@@ -476,7 +536,12 @@ fn run_reader_loop<R: BufRead>(
 
         match message {
             DapMessage::Response(response) => deliver_response(pending, response),
-            DapMessage::Event(event) => event_hub.push(event),
+            DapMessage::Event(event) => {
+                if event.event == EVENT_PROCESS {
+                    record_process_pid(&event, debuggee_pid);
+                }
+                event_hub.push(event);
+            }
             DapMessage::Request(rev_req) => {
                 reply_unsupported_reverse_request(
                     writer,
@@ -487,6 +552,24 @@ fn run_reader_loop<R: BufRead>(
                     rev_req,
                 );
             }
+        }
+    }
+}
+
+fn record_process_pid(event: &DapEvent, debuggee_pid: &AtomicU32) {
+    let Some(body) = event.body.clone() else {
+        return;
+    };
+    match serde_json::from_value::<ProcessEvent>(body) {
+        Ok(process) => {
+            if let Some(pid) = process.system_process_id
+                && pid > 0
+            {
+                debuggee_pid.store(pid, Ordering::SeqCst);
+            }
+        }
+        Err(err) => {
+            tracing::debug!(target: "dap", %err, "failed to parse process event body");
         }
     }
 }

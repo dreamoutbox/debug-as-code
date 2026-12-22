@@ -39,7 +39,7 @@ print(BASE)
 #[test]
 fn missing_env_reports_variable_name_and_script_line() {
     let vars = VarStore::from_map(BTreeMap::new());
-    let script = "run()\nTOKEN = env(\"API_TOKEN\")\n";
+    let script = "start()\nTOKEN = env(\"API_TOKEN\")\n";
     let err = eval_with_vars(Path::new("missing_env.dbac"), script, vars, None)
         .expect_err("missing required env() should fail in live mode");
     let message = err.to_string();
@@ -56,7 +56,7 @@ fn missing_env_reports_variable_name_and_script_line() {
 #[test]
 fn missing_secret_env_reports_variable_name_and_script_line() {
     let vars = VarStore::from_map(BTreeMap::new());
-    let script = "run()\nrun()\nPASS = secret_env(\"API_PASSWORD\")\n";
+    let script = "start()\nstart()\nPASS = secret_env(\"API_PASSWORD\")\n";
     let err = eval_with_vars(Path::new("missing_secret.dbac"), script, vars, None)
         .expect_err("missing required secret_env() should fail in live mode");
     let message = err.to_string();

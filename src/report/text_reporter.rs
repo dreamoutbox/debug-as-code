@@ -1,6 +1,7 @@
 use std::io;
 use std::io::Write;
 
+use crate::backend::StopOutcome;
 use crate::report::Reporter;
 use crate::script::StepKind;
 use crate::vars::Redactor;
@@ -37,6 +38,19 @@ impl TextReporter {
 }
 
 impl Reporter for TextReporter {
+    fn on_target_start(&mut self, program: &str) {
+        self.emit(&format!("START {program}"));
+    }
+
+    fn on_target_stop(&mut self, outcome: StopOutcome) {
+        let label = match outcome {
+            StopOutcome::Graceful => "STOP_TARGET graceful",
+            StopOutcome::ForceKilled => "STOP_TARGET killed",
+            StopOutcome::ForceKilledAfterTimeout => "STOP_TARGET killed (timeout)",
+        };
+        self.emit(label);
+    }
+
     fn on_stop(&mut self, file: &str, line: u32, function: &str) {
         self.emit(&format!("STOP {file}:{line} {function}"));
     }

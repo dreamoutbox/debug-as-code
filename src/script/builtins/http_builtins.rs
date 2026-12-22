@@ -9,7 +9,7 @@ use crate::script::RecordedAction;
 use crate::script::ScriptError;
 use crate::script::builtins::context::host_from_eval;
 use crate::script::builtins::context::require_non_empty;
-use crate::script::parse_duration;
+use crate::script::parse_duration_ms;
 use crate::script::values::RequestValue;
 
 #[starlark_module]
@@ -40,12 +40,12 @@ pub(crate) fn register_http_builtins(builder: &mut GlobalsBuilder) {
 
     fn wait_http(
         url: &str,
-        #[starlark(default = NoneOr::None)] timeout: NoneOr<&str>,
+        #[starlark(default = NoneOr::None)] timeout_ms: NoneOr<i32>,
         eval: &mut Evaluator<'_, '_, '_>,
     ) -> anyhow::Result<NoneType> {
         require_non_empty("wait_http", "url", url)?;
-        let parsed_timeout = match timeout.into_option() {
-            Some(raw) => Some(parse_duration(raw)?),
+        let parsed_timeout = match timeout_ms.into_option() {
+            Some(raw) => Some(parse_duration_ms(i64::from(raw))?),
             None => None,
         };
 
@@ -58,8 +58,8 @@ pub(crate) fn register_http_builtins(builder: &mut GlobalsBuilder) {
         Ok(NoneType)
     }
 
-    fn sleep(duration: &str, eval: &mut Evaluator<'_, '_, '_>) -> anyhow::Result<NoneType> {
-        let parsed_duration = parse_duration(duration)?;
+    fn sleep(duration_ms: i32, eval: &mut Evaluator<'_, '_, '_>) -> anyhow::Result<NoneType> {
+        let parsed_duration = parse_duration_ms(i64::from(duration_ms))?;
         let host = host_from_eval(eval)?;
         host.with_live_session(|session| session.sleep(parsed_duration))?;
         host.record(RecordedAction::Sleep {

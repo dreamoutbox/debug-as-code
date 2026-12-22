@@ -4,7 +4,6 @@ use std::time::Duration;
 use crate::script::BreakLocation;
 use crate::script::StepKind;
 use crate::script::TargetSpec;
-use crate::script::format_duration;
 
 /// Action recorded while evaluating a script against stub builtins.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,7 +17,11 @@ pub enum RecordedAction {
     },
     Target(TargetSpec),
     Breakpoint(BreakLocation),
-    Run,
+    Start,
+    Stop {
+        kill: bool,
+        timeout: Option<Duration>,
+    },
     WaitBreak {
         location: Option<BreakLocation>,
         timeout: Option<Duration>,
@@ -66,7 +69,22 @@ impl fmt::Display for RecordedAction {
             Self::SecretEnv { name } => write!(f, "secret_env({name})"),
             Self::Target(spec) => write!(f, "{spec}"),
             Self::Breakpoint(loc) => write!(f, "breakpoint({loc})"),
-            Self::Run => f.write_str("run()"),
+            Self::Start => f.write_str("start()"),
+            Self::Stop { kill, timeout } => {
+                f.write_str("stop(")?;
+                let mut wrote_arg = false;
+                if *kill {
+                    f.write_str("kill=true")?;
+                    wrote_arg = true;
+                }
+                if let Some(dur) = timeout {
+                    if wrote_arg {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "timeout_ms={}", dur.as_millis())?;
+                }
+                f.write_str(")")
+            }
             Self::WaitBreak { location, timeout } => {
                 f.write_str("wait_break(")?;
                 let mut wrote_arg = false;
@@ -78,15 +96,15 @@ impl fmt::Display for RecordedAction {
                     if wrote_arg {
                         f.write_str(", ")?;
                     }
-                    write!(f, "timeout={}", format_duration(*dur))?;
+                    write!(f, "timeout_ms={}", dur.as_millis())?;
                 }
                 f.write_str(")")
             }
             Self::WaitHttp { url, timeout } => match timeout {
-                Some(dur) => write!(f, "wait_http({url}, timeout={})", format_duration(*dur)),
+                Some(dur) => write!(f, "wait_http({url}, timeout_ms={})", dur.as_millis()),
                 None => write!(f, "wait_http({url})"),
             },
-            Self::Sleep { duration } => write!(f, "sleep({})", format_duration(*duration)),
+            Self::Sleep { duration } => write!(f, "sleep({})", duration.as_millis()),
             Self::Show { expr } => write!(f, "show({expr})"),
             Self::Value { expr } => write!(f, "value({expr})"),
             Self::ShowLocals => f.write_str("show_locals()"),

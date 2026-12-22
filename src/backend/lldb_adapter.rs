@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use serde_json::Map;
@@ -8,8 +9,10 @@ use serde_json::json;
 use crate::backend::BackendAdapter;
 use crate::backend::BackendError;
 use crate::backend::ResolvedTarget;
+use crate::backend::StopOutcome;
 use crate::backend::breakpoints;
 use crate::backend::rustc_info;
+use crate::backend::termination;
 use crate::backend::variable_format;
 use crate::dap::DapClient;
 use crate::dap::Variable;
@@ -80,6 +83,11 @@ impl BackendAdapter for LldbAdapter {
         args.insert("cwd".to_owned(), json!(spec.cwd.to_string_lossy()));
         args.insert("env".to_owned(), json!(env_entries));
         args.insert("stopOnEntry".to_owned(), json!(false));
+        // Allow external SIGTERM to pass straight to the debuggee instead of pausing LLDB.
+        args.insert(
+            "postRunCommands".to_owned(),
+            json!(["process handle SIGTERM -p true -s false"]),
+        );
 
         if let Some(script) = self.lookup_script.as_ref() {
             let escaped = script.to_string_lossy().replace('"', "\\\"");
@@ -135,6 +143,23 @@ impl BackendAdapter for LldbAdapter {
             );
         }
         Ok(parsed)
+    }
+
+    fn stop_target(
+        &self,
+        client: &mut DapClient,
+        stopped_thread_id: Option<i64>,
+        kill: bool,
+        grace_timeout: Duration,
+        interrupted: &AtomicBool,
+    ) -> Result<StopOutcome, BackendError> {
+        if kill {
+            return Ok(termination::force_kill_session(client));
+        }
+        if client.has_exited() {
+            return Ok(termination::disconnect_already_exited(client));
+        }
+        termination::sigterm_and_wait(client, stopped_thread_id, grace_timeout, interrupted)
     }
 }
 

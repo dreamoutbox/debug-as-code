@@ -4,6 +4,7 @@
 # Example usage:
 #   ./examples/web_server/debug.sh
 #   ./examples/web_server/debug.sh web_loop
+#   ./examples/web_server/debug.sh web_restart
 #   PORT=9090 BASE_URL=http://127.0.0.1:9090 ./examples/web_server/debug.sh web_login --backend gdb
 
 set -euo pipefail

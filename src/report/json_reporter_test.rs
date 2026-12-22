@@ -6,6 +6,7 @@ use std::sync::Mutex;
 use serde_json::Value;
 use serde_json::json;
 
+use crate::backend::StopOutcome;
 use crate::report::JsonReporter;
 use crate::report::ReportEvent;
 use crate::report::Reporter;
@@ -43,6 +44,10 @@ fn emits_valid_ndjson_with_expected_tags_and_redacts_secrets() {
     redactor.register_secret("top-secret");
     let mut reporter = JsonReporter::new(Box::new(buffer.clone()), redactor);
 
+    reporter.on_target_start("./bin/top-secret");
+    reporter.on_target_stop(StopOutcome::Graceful);
+    reporter.on_target_stop(StopOutcome::ForceKilled);
+    reporter.on_target_stop(StopOutcome::ForceKilledAfterTimeout);
     reporter.on_stop("src/top-secret.rs", 22, "verify_top-secret");
     reporter.on_show("expr_top-secret", "\"top-secret\"");
     reporter.on_locals(&[
@@ -80,6 +85,10 @@ fn emits_valid_ndjson_with_expected_tags_and_redacts_secrets() {
         .collect();
 
     let expected = vec![
+        json!({"event": "target_start", "program": "./bin/****"}),
+        json!({"event": "target_stop", "killed": false, "escalated": false}),
+        json!({"event": "target_stop", "killed": true, "escalated": false}),
+        json!({"event": "target_stop", "killed": true, "escalated": true}),
         json!({"event": "stop", "file": "src/****.rs", "line": 22, "function": "verify_****"}),
         json!({"event": "show", "expr": "expr_****", "value": "\"****\""}),
         json!({

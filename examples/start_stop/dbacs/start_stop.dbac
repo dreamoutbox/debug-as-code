@@ -1,0 +1,33 @@
+# Example demonstrating start(), graceful stop(), restart, and stop(kill = True).
+#
+# Run with the fast helper script:
+#   ./examples/start_stop/debug.sh
+#   ./examples/start_stop/debug.sh --backend gdb
+# Or run directly after building fixtures:
+#   ./scripts/fixtures-build.sh
+#   dbac examples/start_stop/dbacs/start_stop.dbac
+
+target(
+    "../target/debug/start_stop",
+    backend = "lldb",
+    timeout_ms = 15000,
+)
+
+breakpoint(function = "start_stop::tick")
+
+# First run: break, inspect step, resume, then stop gracefully.
+start()
+hit = wait_break()
+print("first run stopped in:", hit.function)
+show("step")
+resume()
+stop(timeout_ms = 2000)
+
+# Second run: restart, break, inspect step, then force-kill immediately.
+start()
+hit = wait_break()
+print("second run stopped in:", hit.function)
+show("step")
+stop(kill = True)
+
+print("start_stop example finished")

@@ -1,0 +1,52 @@
+# Lifecycle example demonstrating start(), graceful stop(), restart, and stop(kill = True).
+#
+# Run with the fast helper script:
+#   ./examples/web_server/debug.sh web_restart
+#   ./examples/web_server/debug.sh web_restart --backend gdb
+# Or run directly after building fixtures:
+#   ./scripts/fixtures-build.sh
+#   API_PASSWORD=demo-secret dbac examples/web_server/dbacs/web_restart.dbac
+
+USER = "admin"
+PORT = env("PORT", default = "8080")
+BASE_URL = env("BASE_URL", default = "http://localhost:8080")
+PASSWORD = secret_env("API_PASSWORD")
+
+target(
+    "../target/debug/web_server",
+    args = ["--port", PORT],
+    env = {"EXPECTED_PASSWORD": PASSWORD},
+    backend = "lldb",
+    timeout_ms = 15000,
+)
+
+breakpoint(function = "web_server::verify_login")
+
+# First run: serve a request, inspect, then stop gracefully.
+start()
+wait_http(BASE_URL + "/health")
+
+first_login = curl(["-X", "POST", BASE_URL + "/login", "-u", USER + ":" + PASSWORD])
+hit = wait_break()
+print("first run stopped in:", hit.function)
+show("username")
+resume()
+
+first_resp = first_login.wait()
+expect(first_resp.status == 200, "first login should return HTTP 200")
+stop()
+
+# Second run: restart on the same port, serve another request, then force-kill.
+start()
+wait_http(BASE_URL + "/health")
+
+second_login = curl(["-X", "POST", BASE_URL + "/login", "-u", USER + ":" + PASSWORD])
+hit = wait_break()
+print("second run stopped in:", hit.function)
+show("username")
+resume()
+
+second_resp = second_login.wait()
+expect(second_resp.status == 200, "second login should return HTTP 200")
+stop(kill = True)
+print("restart cycle completed")

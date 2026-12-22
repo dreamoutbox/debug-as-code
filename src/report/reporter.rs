@@ -1,7 +1,14 @@
+use crate::backend::StopOutcome;
 use crate::script::StepKind;
 
 /// Output sink for debug session events and script output.
 pub trait Reporter {
+    /// Records that a target debuggee session started.
+    fn on_target_start(&mut self, program: &str);
+
+    /// Records that a target debuggee session stopped (gracefully or force-killed).
+    fn on_target_stop(&mut self, outcome: StopOutcome);
+
     /// Records a breakpoint stop event.
     fn on_stop(&mut self, file: &str, line: u32, function: &str);
 

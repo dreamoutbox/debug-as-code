@@ -26,15 +26,15 @@ target(
     args = ["--port", "8080"],
     env = {"RUST_LOG": "debug"},
     backend = "lldb",
-    timeout = "30s",
+    timeout_ms = 30000,
 )
 
 breakpoint("src/auth.rs:42")
 breakpoint(function = "my_server::auth::verify_password")
 
-run()
+start()
 wait_http(BASE + "/health")
-sleep("250ms")
+sleep(250)
 
 login = curl(["-X", "POST", BASE + "/login", "-u", USER + ":" + PASS,
               "-d", '{"remember": true}'])
@@ -108,7 +108,7 @@ fn full_example_script_records_expected_actions_in_order() {
         RecordedAction::Breakpoint(BreakLocation::Function(
             "my_server::auth::verify_password".to_owned(),
         )),
-        RecordedAction::Run,
+        RecordedAction::Start,
         RecordedAction::WaitHttp {
             url: "http://localhost:8080/health".to_owned(),
             timeout: None,
@@ -198,7 +198,7 @@ fn full_example_script_records_expected_actions_in_order() {
 
 #[test]
 fn syntax_error_reports_line_number() {
-    let source = "run()\ndef :\n";
+    let source = "start()\ndef :\n";
     let err = check_script(Path::new("broken.dbac"), source)
         .expect_err("invalid syntax on line 2 should fail to parse");
     let message = err.to_string();
@@ -252,12 +252,12 @@ fn breakpoint_requires_exactly_one_of_location_or_function() {
 #[test]
 fn invalid_durations_return_errors() {
     let cases = [
+        r#"sleep(0)"#,
+        r#"sleep(-5)"#,
         r#"sleep("abc")"#,
-        r#"sleep("0s")"#,
-        r#"sleep("-5ms")"#,
-        r#"target("./app", timeout = "0m")"#,
-        r#"wait_http("http://localhost:8080", timeout = "abc")"#,
-        r#"wait_break(timeout = "-1s")"#,
+        r#"target("./app", timeout_ms = 0)"#,
+        r#"wait_http("http://localhost:8080", timeout_ms = -1)"#,
+        r#"wait_break(timeout_ms = 0)"#,
     ];
     for script in cases {
         assert!(
@@ -366,12 +366,12 @@ fn cli_check_prints_action_plan_and_exits_zero() {
     let expected_snippets = [
         "secret_env(API_PASSWORD)",
         "env(BASE_URL, default=http://localhost:8080)",
-        "target(./target/debug/my-server, args=[\"--port\", \"8080\"], backend=gdb, timeout=30s",
+        "target(./target/debug/my-server, args=[\"--port\", \"8080\"], backend=gdb, timeout_ms=30000",
         "breakpoint(src/auth.rs:42)",
         "breakpoint(function=my_server::auth::verify_password)",
-        "run()",
+        "start()",
         "wait_http(http://localhost:8080/health)",
-        "sleep(250ms)",
+        "sleep(250)",
         "wait_break(src/auth.rs:42)",
         "show(username)",
         "value(user.roles)",
@@ -395,7 +395,7 @@ fn cli_check_prints_action_plan_and_exits_zero() {
 #[test]
 fn cli_check_invalid_script_exits_one_with_error_message() {
     let script_path = temp_script_path("check_bad");
-    fs::write(&script_path, "run()\nbreakpoint(\"bad\")\n").expect("failed to write temp script");
+    fs::write(&script_path, "start()\nbreakpoint(\"bad\")\n").expect("failed to write temp script");
 
     let output = dbac_cmd()
         .arg("--check")
@@ -417,5 +417,58 @@ fn cli_check_invalid_script_exits_one_with_error_message() {
     assert!(
         stderr.contains("invalid breakpoint location") && stderr.contains(":2"),
         "stderr should describe error with line number, got:\n{stderr}"
+    );
+}
+
+#[test]
+fn start_and_stop_variants_validate_and_run_builtin_is_removed() {
+    let script = r#"
+start()
+stop()
+stop(kill = True)
+stop(kill = False, timeout_ms = 2000)
+stop(kill = True, timeout_ms = 500)
+"#;
+    let actions = check_script(Path::new("lifecycle.dbac"), script)
+        .expect("start/stop variants should pass check mode");
+    assert_eq!(
+        actions,
+        vec![
+            RecordedAction::Start,
+            RecordedAction::Stop {
+                kill: false,
+                timeout: None,
+            },
+            RecordedAction::Stop {
+                kill: true,
+                timeout: None,
+            },
+            RecordedAction::Stop {
+                kill: false,
+                timeout: Some(Duration::from_secs(2)),
+            },
+            RecordedAction::Stop {
+                kill: true,
+                timeout: Some(Duration::from_millis(500)),
+            },
+        ]
+    );
+    assert_eq!(actions[0].to_string(), "start()");
+    assert_eq!(actions[1].to_string(), "stop()");
+    assert_eq!(actions[2].to_string(), "stop(kill=true)");
+    assert_eq!(actions[3].to_string(), "stop(timeout_ms=2000)");
+    assert_eq!(actions[4].to_string(), "stop(kill=true, timeout_ms=500)");
+
+    assert!(
+        check_script(Path::new("bad_stop.dbac"), "stop(timeout_ms = 0)").is_err(),
+        "zero stop timeout_ms must fail validation"
+    );
+    assert!(
+        check_script(Path::new("bad_stop_arg.dbac"), r#"stop(timeout = "1s")"#).is_err(),
+        "old timeout string argument must fail validation"
+    );
+    assert!(
+        check_script(Path::new("old_run.dbac"), "run()\n").is_err(),
+        "removed run() builtin must fail validation"
     );
 }

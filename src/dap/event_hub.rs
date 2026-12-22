@@ -37,8 +37,56 @@ impl EventHub {
         let Ok(mut state) = self.state.lock() else {
             return;
         };
+        if matches!(event.event.as_str(), EVENT_EXITED | EVENT_TERMINATED) {
+            state.exited = true;
+        }
         state.events.push_back(event);
         self.condvar.notify_all();
+    }
+
+    /// Returns `true` once an `exited` or `terminated` event has been received.
+    pub(crate) fn has_exited(&self) -> bool {
+        let Ok(state) = self.state.lock() else {
+            return false;
+        };
+        state.exited
+    }
+
+    /// Waits until an `exited` or `terminated` event has been received.
+    ///
+    /// Returns `Ok(())` immediately if an exit event was already observed.
+    pub(crate) fn wait_for_exit(&self, timeout: Duration) -> Result<(), DapError> {
+        let deadline = Instant::now() + timeout;
+        let mut state = self.state.lock().map_err(|_| DapError::ChannelClosed)?;
+
+        loop {
+            if state.exited {
+                return Ok(());
+            }
+
+            if let Some(err) = state.closed_error() {
+                return Err(err);
+            }
+
+            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                return Err(DapError::Timeout {
+                    what: "event 'exited' or 'terminated'".to_string(),
+                    duration: timeout,
+                });
+            };
+            if remaining.is_zero() {
+                return Err(DapError::Timeout {
+                    what: "event 'exited' or 'terminated'".to_string(),
+                    duration: timeout,
+                });
+            }
+
+            let (next_state, _) = self
+                .condvar
+                .wait_timeout(state, remaining)
+                .map_err(|_| DapError::ChannelClosed)?;
+            state = next_state;
+        }
     }
 
     /// Marks the event stream as closed and wakes all waiting callers.

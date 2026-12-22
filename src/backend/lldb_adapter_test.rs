@@ -72,6 +72,10 @@ fn launch_args_formats_env_as_array_and_includes_init_commands() {
     assert_eq!(args["env"], json!(["ALPHA=1", "BETA=two"]));
     assert_eq!(args["stopOnEntry"], json!(false));
     assert_eq!(
+        args["postRunCommands"],
+        json!(["process handle SIGTERM -p true -s false"])
+    );
+    assert_eq!(
         args["initCommands"],
         json!(["command script import \"toolchain/lib/rustlib/etc/lldb_lookup.py\""])
     );
