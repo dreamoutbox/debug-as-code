@@ -13,6 +13,7 @@ use crate::backend::BackendAdapter;
 use crate::backend::ResolvedTarget;
 use crate::backend::adapter_for;
 use crate::backend::rustc_info;
+use crate::backend::variable_format;
 use crate::dap::DapClient;
 use crate::dap::DapOptions;
 use crate::dap::TrafficSinkFn;
@@ -31,7 +32,6 @@ use crate::script::TargetSpec;
 use crate::vars::Redactor;
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
-const MAX_EXPAND_DEPTH: usize = 2;
 
 /// Coordinates a live debugger session, DAP client, backend adapter, and reporter.
 pub struct DebugSession {
@@ -261,7 +261,7 @@ impl DebugSession {
 
         let client = self.client.as_mut().ok_or(EngineError::SessionNotRunning)?;
         for variable in &locals {
-            let formatted = format_variable_value(client, variable, 0)?;
+            let formatted = variable_format::format_variable_value(client, variable, 0)?;
             entries.push((variable.name.clone(), formatted));
         }
 
@@ -433,7 +433,7 @@ impl DebugSession {
         }
         if result.variables_reference > 0 {
             let children = client.variables(result.variables_reference)?;
-            return format_children(client, &children, 0);
+            return Ok(variable_format::format_children(client, &children, 0)?);
         }
         Ok(String::new())
     }
@@ -497,24 +497,6 @@ fn matches_stop(stop: &StopInfo, location: Option<&BreakLocation>, script_dir: &
     }
 }
 
-fn format_variable_value(
-    client: &mut DapClient,
-    variable: &Variable,
-    depth: usize,
-) -> Result<String, EngineError> {
-    if !variable.value.is_empty() {
-        return Ok(variable.value.clone());
-    }
-    if variable.variables_reference == 0 {
-        return Ok(String::new());
-    }
-    if depth >= MAX_EXPAND_DEPTH {
-        return Ok("<...>".to_owned());
-    }
-    let children = client.variables(variable.variables_reference)?;
-    format_children(client, &children, depth)
-}
-
 fn redact_http_error(redactor: &Redactor, err: HttpError) -> HttpError {
     match err {
         HttpError::CurlFailed { status, stderr } => HttpError::CurlFailed {
@@ -527,20 +509,4 @@ fn redact_http_error(redactor: &Redactor, err: HttpError) -> HttpError {
         HttpError::ChildError(message) => HttpError::ChildError(redactor.redact(&message)),
         other => other,
     }
-}
-
-fn format_children(
-    client: &mut DapClient,
-    children: &[Variable],
-    depth: usize,
-) -> Result<String, EngineError> {
-    if children.is_empty() {
-        return Ok("{}".to_owned());
-    }
-    let mut parts = Vec::with_capacity(children.len());
-    for child in children {
-        let value = format_variable_value(client, child, depth + 1)?;
-        parts.push(format!("{}: {value}", child.name));
-    }
-    Ok(format!("{{{}}}", parts.join(", ")))
 }

@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -9,7 +8,9 @@ use serde_json::json;
 use crate::backend::BackendAdapter;
 use crate::backend::BackendError;
 use crate::backend::ResolvedTarget;
+use crate::backend::breakpoints;
 use crate::backend::rustc_info;
+use crate::backend::variable_format;
 use crate::dap::DapClient;
 use crate::dap::Variable;
 use crate::script::BackendKind;
@@ -99,53 +100,7 @@ impl BackendAdapter for LldbAdapter {
         client.initialize(LLDB_ADAPTER_ID)?;
         client.launch(self.launch_args(spec))?;
         client.wait_for_initialized(timeout)?;
-
-        let mut file_breakpoints: BTreeMap<String, Vec<u32>> = BTreeMap::new();
-        let mut function_breakpoints: Vec<String> = Vec::new();
-
-        for location in breakpoints {
-            match location {
-                BreakLocation::FileLine { file, line } => {
-                    let resolved = rustc_info::resolve_path(&spec.cwd, file);
-                    let key = resolved.to_string_lossy().into_owned();
-                    let lines = file_breakpoints.entry(key).or_default();
-                    if !lines.contains(line) {
-                        lines.push(*line);
-                    }
-                }
-                BreakLocation::Function(name) => {
-                    if !function_breakpoints.contains(name) {
-                        function_breakpoints.push(name.clone());
-                    }
-                }
-            }
-        }
-
-        for (file_path, lines) in &file_breakpoints {
-            let results = client.set_breakpoints(file_path, lines)?;
-            for bp in &results {
-                tracing::debug!(
-                    target: "backend.lldb",
-                    file = %file_path,
-                    verified = bp.verified,
-                    line = ?bp.line,
-                    "registered source breakpoint"
-                );
-            }
-        }
-
-        if !function_breakpoints.is_empty() {
-            let results = client.set_function_breakpoints(&function_breakpoints)?;
-            for bp in &results {
-                tracing::debug!(
-                    target: "backend.lldb",
-                    verified = bp.verified,
-                    line = ?bp.line,
-                    "registered function breakpoint"
-                );
-            }
-        }
-
+        breakpoints::register_breakpoints(client, spec, breakpoints, "backend.lldb")?;
         client.configuration_done()?;
         Ok(())
     }
@@ -164,15 +119,9 @@ impl BackendAdapter for LldbAdapter {
             .iter()
             .find(|var| RETURN_LOCAL_NAMES.contains(&var.name.as_str()))
         {
-            if !var.value.is_empty() {
-                return Ok(Some(var.value.clone()));
-            }
-            if var.variables_reference > 0 {
-                let children = client.variables(var.variables_reference)?;
-                let formatted = format_children(&children);
-                if !formatted.is_empty() {
-                    return Ok(Some(formatted));
-                }
+            let formatted = variable_format::format_variable_value(client, var, 0)?;
+            if !formatted.is_empty() {
+                return Ok(Some(formatted));
             }
         }
 
@@ -221,16 +170,4 @@ pub fn parse_thread_info_return_value(output: &str) -> Option<String> {
         return Some(rest.to_owned());
     }
     None
-}
-
-fn format_children(children: &[Variable]) -> String {
-    let parts: Vec<String> = children
-        .iter()
-        .map(|child| format!("{}: {}", child.name, child.value))
-        .collect();
-    if parts.is_empty() {
-        String::new()
-    } else {
-        format!("{{{}}}", parts.join(", "))
-    }
 }

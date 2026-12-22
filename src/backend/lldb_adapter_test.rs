@@ -4,10 +4,8 @@ use std::path::PathBuf;
 use serde_json::json;
 
 use crate::backend::BackendAdapter;
-use crate::backend::BackendError;
 use crate::backend::LldbAdapter;
 use crate::backend::ResolvedTarget;
-use crate::backend::adapter_for;
 use crate::backend::parse_thread_info_return_value;
 use crate::script::BackendKind;
 
@@ -102,16 +100,4 @@ fn lldb_adapter_reports_expected_metadata() {
     assert!(adapter.args().is_empty());
     assert!(adapter.adapter_env().is_empty());
     assert_eq!(adapter.local_scope_names(), &["Locals"]);
-}
-
-#[test]
-fn adapter_for_gdb_returns_unsupported_until_phase_7() {
-    let err = match adapter_for(BackendKind::Gdb) {
-        Ok(_) => panic!("gdb adapter should not be enabled yet"),
-        Err(err) => err,
-    };
-    assert!(matches!(
-        err,
-        BackendError::UnsupportedBackend(BackendKind::Gdb)
-    ));
 }
