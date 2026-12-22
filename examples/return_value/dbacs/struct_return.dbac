@@ -1,0 +1,24 @@
+# Minimal example capturing a struct function return value.
+#
+# Run with the fast helper script:
+#   ./examples/return_value/debug.sh struct_return
+#   ./examples/return_value/debug.sh struct_return --backend gdb
+# Or run directly after building fixtures:
+#   ./scripts/fixtures-build.sh
+#   dbac examples/return_value/dbacs/struct_return.dbac
+
+target(
+    "../target/debug/return_value",
+    backend = "lldb",
+    timeout = "15s",
+)
+
+breakpoint(function = "return_value::build_summary")
+
+run()
+wait_break()
+
+result = step_out()
+print("build_summary returned:", result)
+
+resume()

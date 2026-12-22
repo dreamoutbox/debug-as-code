@@ -1,9 +1,11 @@
-# Loop example firing three sequential login requests against web_server.
+# Loop example firing three sequential login requests against examples/web_server.
 #
-# Build fixtures first:
+# Run with the fast helper script:
+#   ./examples/web_server/debug.sh web_loop
+#   ./examples/web_server/debug.sh web_loop --backend gdb
+# Or run directly after building fixtures:
 #   ./scripts/fixtures-build.sh
-# Run:
-#   API_PASSWORD=demo-secret dbac examples/web_loop.dbac
+#   API_PASSWORD=demo-secret dbac examples/web_server/dbacs/web_loop.dbac
 
 USER = "admin"
 PORT = env("PORT", default = "8080")
@@ -11,7 +13,7 @@ BASE_URL = env("BASE_URL", default = "http://localhost:8080")
 PASSWORD = secret_env("API_PASSWORD")
 
 target(
-    "../tests/fixtures/web_server/target/debug/web_server",
+    "../target/debug/web_server",
     args = ["--port", PORT],
     env = {"EXPECTED_PASSWORD": PASSWORD},
     backend = "lldb",

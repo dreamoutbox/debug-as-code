@@ -1,11 +1,13 @@
-# Web server debugging example against tests/fixtures/web_server.
+# Web server debugging example against examples/web_server.
 #
-# Build fixtures first:
+# Run with the fast helper script:
+#   ./examples/web_server/debug.sh
+#   ./examples/web_server/debug.sh --backend gdb
+# Or run directly after building fixtures:
 #   ./scripts/fixtures-build.sh
-# Run:
-#   API_PASSWORD=demo-secret dbac examples/web_login.dbac
+#   API_PASSWORD=demo-secret dbac examples/web_server/dbacs/web_login.dbac
 # Optional overrides:
-#   PORT=9090 BASE_URL=http://127.0.0.1:9090 API_PASSWORD=demo-secret dbac examples/web_login.dbac
+#   PORT=9090 BASE_URL=http://127.0.0.1:9090 API_PASSWORD=demo-secret ./examples/web_server/debug.sh
 
 USER = "admin"
 PORT = env("PORT", default = "8080")
@@ -13,7 +15,7 @@ BASE_URL = env("BASE_URL", default = "http://localhost:8080")
 PASSWORD = secret_env("API_PASSWORD")
 
 target(
-    "../tests/fixtures/web_server/target/debug/web_server",
+    "../target/debug/web_server",
     args = ["--port", PORT],
     env = {"EXPECTED_PASSWORD": PASSWORD},
     backend = "lldb",

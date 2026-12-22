@@ -26,30 +26,66 @@ repeatable script that runs locally or in CI with text or NDJSON output.
 
 ## Quickstart
 
-Build the project and fixtures, then run the examples from the repository root
-(relative paths inside `.dbac` scripts resolve relative to the script file):
+Each example under `examples/<name>/` is a self-contained Rust crate with its
+scripts in `dbacs/` and a `debug.sh` helper that builds (if needed) and runs
+`dbac` (relative paths inside `.dbac` scripts resolve relative to the script
+file):
+
+```
+examples/
+  cli_simple/      # CLI target with breakpoints, stepping, and inspection
+    dbacs/cli_simple.dbac
+    debug.sh
+  return_value/    # Minimal primitive and struct return-value capture
+    dbacs/primitive_return.dbac
+    dbacs/struct_return.dbac
+    debug.sh
+  web_server/      # Axum server triggered with background curl requests
+    dbacs/web_login.dbac
+    dbacs/web_loop.dbac
+    debug.sh
+```
+
+Run via each example's `debug.sh` helper:
+
+```sh
+# CLI debugging example (lldb-dap by default)
+./examples/cli_simple/debug.sh
+./examples/cli_simple/debug.sh --backend gdb
+
+# Minimal return-value examples (primitive and struct)
+./examples/return_value/debug.sh
+./examples/return_value/debug.sh struct_return
+./examples/return_value/debug.sh struct_return --backend gdb
+
+# Web server login and loop examples (defaults API_PASSWORD=demo-secret)
+./examples/web_server/debug.sh
+./examples/web_server/debug.sh web_loop
+```
+
+Or build once and invoke `dbac` directly:
 
 ```sh
 ./scripts/build.sh
 ./scripts/fixtures-build.sh
 
 # Validate syntax and builtin arguments without launching a debugger
-./target/debug/dbac --check examples/cli_simple.dbac
+./target/debug/dbac --check examples/cli_simple/dbacs/cli_simple.dbac
 
-# Run the CLI debugging example (lldb-dap by default)
-./target/debug/dbac examples/cli_simple.dbac
+# Run directly (or override the backend with --backend gdb)
+./target/debug/dbac examples/cli_simple/dbacs/cli_simple.dbac
+./target/debug/dbac --backend gdb examples/cli_simple/dbacs/cli_simple.dbac
 
-# Override the debugger backend to gdb
-./target/debug/dbac --backend gdb examples/cli_simple.dbac
+# Return-value examples
+./target/debug/dbac examples/return_value/dbacs/primitive_return.dbac
+./target/debug/dbac examples/return_value/dbacs/struct_return.dbac
 
-# Run the web server login example (secrets come from the environment)
-API_PASSWORD=demo-secret ./target/debug/dbac examples/web_login.dbac
-
-# Run the loop example (3 sequential login requests)
-API_PASSWORD=demo-secret ./target/debug/dbac examples/web_loop.dbac
+# Web server examples (secrets come from the environment)
+API_PASSWORD=demo-secret ./target/debug/dbac examples/web_server/dbacs/web_login.dbac
+API_PASSWORD=demo-secret ./target/debug/dbac examples/web_server/dbacs/web_loop.dbac
 
 # Emit structured NDJSON output for CI
-./target/debug/dbac --format json examples/cli_simple.dbac
+./target/debug/dbac --format json examples/cli_simple/dbacs/cli_simple.dbac
 ```
 
 ## CLI Reference

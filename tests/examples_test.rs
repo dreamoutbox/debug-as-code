@@ -6,15 +6,15 @@ use std::process::Output;
 const EXAMPLE_SECRET: &str = "examples-test-secret-77";
 
 fn ensure_fixture_built(name: &str) {
-    let binary_path = format!("tests/fixtures/{name}/target/debug/{name}");
+    let binary_path = format!("examples/{name}/target/debug/{name}");
     if Path::new(&binary_path).is_file() {
         return;
     }
-    let manifest_path = format!("tests/fixtures/{name}/Cargo.toml");
+    let manifest_path = format!("examples/{name}/Cargo.toml");
     let status = Command::new("cargo")
         .args(["build", "--manifest-path", &manifest_path])
         .status()
-        .expect("failed to invoke cargo build for fixture");
+        .expect("failed to invoke cargo build for example");
     assert!(
         status.success(),
         "building {manifest_path} failed with status {status:?}"
@@ -58,9 +58,11 @@ fn run_web_example(script_path: &str) -> (Output, String, String) {
 #[test]
 fn examples_pass_check_mode() {
     for script in [
-        "examples/cli_simple.dbac",
-        "examples/web_login.dbac",
-        "examples/web_loop.dbac",
+        "examples/cli_simple/dbacs/cli_simple.dbac",
+        "examples/return_value/dbacs/primitive_return.dbac",
+        "examples/return_value/dbacs/struct_return.dbac",
+        "examples/web_server/dbacs/web_login.dbac",
+        "examples/web_server/dbacs/web_loop.dbac",
     ] {
         let output = dbac_cmd()
             .args(["--check", script])
@@ -79,18 +81,18 @@ fn examples_pass_check_mode() {
 
 #[test]
 fn example_cli_simple_runs_end_to_end() {
-    ensure_fixture_built("simple");
+    ensure_fixture_built("cli_simple");
 
     let output = dbac_cmd()
-        .arg("examples/cli_simple.dbac")
+        .arg("examples/cli_simple/dbacs/cli_simple.dbac")
         .output()
-        .expect("failed to execute examples/cli_simple.dbac");
+        .expect("failed to execute examples/cli_simple/dbacs/cli_simple.dbac");
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         output.status.success(),
-        "examples/cli_simple.dbac exited with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
+        "examples/cli_simple/dbacs/cli_simple.dbac exited with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
         output.status
     );
     assert!(
@@ -117,10 +119,10 @@ fn example_cli_simple_runs_end_to_end() {
 
 #[test]
 fn example_web_login_runs_end_to_end() {
-    let (output, stdout, stderr) = run_web_example("examples/web_login.dbac");
+    let (output, stdout, stderr) = run_web_example("examples/web_server/dbacs/web_login.dbac");
     assert!(
         output.status.success(),
-        "examples/web_login.dbac exited with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
+        "examples/web_server/dbacs/web_login.dbac exited with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
         output.status
     );
     assert!(
@@ -147,10 +149,10 @@ fn example_web_login_runs_end_to_end() {
 
 #[test]
 fn example_web_loop_runs_end_to_end() {
-    let (output, stdout, stderr) = run_web_example("examples/web_loop.dbac");
+    let (output, stdout, stderr) = run_web_example("examples/web_server/dbacs/web_loop.dbac");
     assert!(
         output.status.success(),
-        "examples/web_loop.dbac exited with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
+        "examples/web_server/dbacs/web_loop.dbac exited with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
         output.status
     );
     for iteration in 1..=3 {
@@ -173,4 +175,58 @@ fn example_web_loop_runs_end_to_end() {
         !stderr.contains(EXAMPLE_SECRET),
         "secret leaked in stderr:\n{stderr}"
     );
+}
+
+#[test]
+fn example_return_value_primitive_runs_on_lldb_and_gdb() {
+    ensure_fixture_built("return_value");
+    let script = "examples/return_value/dbacs/primitive_return.dbac";
+
+    for backend in ["lldb", "gdb"] {
+        let output = dbac_cmd()
+            .args(["--backend", backend, script])
+            .output()
+            .expect("failed to execute primitive_return example");
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success(),
+            "{script} ({backend}) exited with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
+            output.status
+        );
+        assert!(
+            stdout.contains("add returned: 42"),
+            "{script} ({backend}) expected 'add returned: 42' in stdout:\n{stdout}"
+        );
+    }
+}
+
+#[test]
+fn example_return_value_struct_runs_on_lldb_and_gdb() {
+    ensure_fixture_built("return_value");
+    let script = "examples/return_value/dbacs/struct_return.dbac";
+
+    for backend in ["lldb", "gdb"] {
+        let output = dbac_cmd()
+            .args(["--backend", backend, script])
+            .output()
+            .expect("failed to execute struct_return example");
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success(),
+            "{script} ({backend}) exited with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
+            output.status
+        );
+        assert!(
+            stdout.contains("build_summary returned:"),
+            "{script} ({backend}) expected 'build_summary returned:' in stdout:\n{stdout}"
+        );
+        assert!(
+            stdout.contains("score:42") && stdout.contains("42"),
+            "{script} ({backend}) expected Summary fields (score:42, 42) in stdout:\n{stdout}"
+        );
+    }
 }

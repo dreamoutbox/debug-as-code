@@ -44,19 +44,15 @@ print("login ok:", resp.status)
 "#;
 
 fn ensure_web_server_fixture_built() -> PathBuf {
-    let binary = Path::new("tests/fixtures/web_server/target/debug/web_server");
+    let binary = Path::new("examples/web_server/target/debug/web_server");
     if !binary.is_file() {
         let status = Command::new("cargo")
-            .args([
-                "build",
-                "--manifest-path",
-                "tests/fixtures/web_server/Cargo.toml",
-            ])
+            .args(["build", "--manifest-path", "examples/web_server/Cargo.toml"])
             .status()
-            .expect("failed to invoke cargo build for web_server fixture");
+            .expect("failed to invoke cargo build for web_server example");
         assert!(
             status.success(),
-            "building tests/fixtures/web_server failed with status {status:?}"
+            "building examples/web_server failed with status {status:?}"
         );
     }
     binary

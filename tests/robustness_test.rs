@@ -30,16 +30,16 @@ fn temp_script_path(label: &str) -> PathBuf {
 }
 
 fn ensure_fixture_built(name: &str) -> PathBuf {
-    let binary = Path::new("tests/fixtures")
+    let binary = Path::new("examples")
         .join(name)
         .join("target/debug")
         .join(name);
     if !binary.is_file() {
-        let manifest = format!("tests/fixtures/{name}/Cargo.toml");
+        let manifest = format!("examples/{name}/Cargo.toml");
         let status = Command::new("cargo")
             .args(["build", "--manifest-path", &manifest])
             .status()
-            .unwrap_or_else(|err| panic!("failed to build fixture {name}: {err}"));
+            .unwrap_or_else(|err| panic!("failed to build example {name}: {err}"));
         assert!(
             status.success(),
             "building {manifest} failed with status {status:?}"
@@ -47,7 +47,7 @@ fn ensure_fixture_built(name: &str) -> PathBuf {
     }
     binary
         .canonicalize()
-        .unwrap_or_else(|err| panic!("fixture binary {name} should resolve: {err}"))
+        .unwrap_or_else(|err| panic!("example binary {name} should resolve: {err}"))
 }
 
 fn free_ephemeral_port() -> u16 {
@@ -153,10 +153,10 @@ wait_break(timeout = "1s")
 
 #[test]
 fn expect_failure_while_stopped_dumps_stack_and_locals_and_exits_one() {
-    let binary = ensure_fixture_built("simple");
-    let main_rs = Path::new("tests/fixtures/simple/src/main.rs")
+    let binary = ensure_fixture_built("cli_simple");
+    let main_rs = Path::new("examples/cli_simple/src/main.rs")
         .canonicalize()
-        .expect("simple main.rs path should resolve");
+        .expect("cli_simple main.rs path should resolve");
     let script_path = temp_script_path("expect_stopped");
     let script = format!(
         r#"target({program:?}, backend = "lldb", timeout = "15s")
@@ -200,7 +200,7 @@ expect(False, "boom")
 
 #[test]
 fn debuggee_early_exit_before_breakpoint_exits_two() {
-    let binary = ensure_fixture_built("simple");
+    let binary = ensure_fixture_built("cli_simple");
     for backend in ["lldb", "gdb"] {
         let script_path = temp_script_path(&format!("early_exit_{backend}"));
         let script = format!(
@@ -237,10 +237,14 @@ wait_break()
 
 #[test]
 fn json_format_runs_simple_fixture_with_expected_schema() {
-    ensure_fixture_built("simple");
+    ensure_fixture_built("cli_simple");
 
     let output = dbac_cmd()
-        .args(["--format", "json", "tests/fixtures/simple/debug.dbac"])
+        .args([
+            "--format",
+            "json",
+            "examples/cli_simple/dbacs/cli_simple.dbac",
+        ])
         .output()
         .expect("failed to execute dbac --format json");
 

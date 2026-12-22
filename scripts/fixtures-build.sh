@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build fixture binaries used by debugger integration tests.
+# Build example binaries used by debugger integration tests and examples.
 #
 # Example usage:
 #   ./scripts/fixtures-build.sh
@@ -7,5 +7,6 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-cargo build --manifest-path tests/fixtures/simple/Cargo.toml
-cargo build --manifest-path tests/fixtures/web_server/Cargo.toml
+cargo build --manifest-path examples/cli_simple/Cargo.toml
+cargo build --manifest-path examples/return_value/Cargo.toml
+cargo build --manifest-path examples/web_server/Cargo.toml

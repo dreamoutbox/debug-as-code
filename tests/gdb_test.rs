@@ -8,24 +8,20 @@ use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
 fn ensure_simple_fixture_built() -> PathBuf {
-    let binary = Path::new("tests/fixtures/simple/target/debug/simple");
+    let binary = Path::new("examples/cli_simple/target/debug/cli_simple");
     if !binary.is_file() {
         let status = Command::new("cargo")
-            .args([
-                "build",
-                "--manifest-path",
-                "tests/fixtures/simple/Cargo.toml",
-            ])
+            .args(["build", "--manifest-path", "examples/cli_simple/Cargo.toml"])
             .status()
-            .expect("failed to invoke cargo build for simple fixture");
+            .expect("failed to invoke cargo build for cli_simple example");
         assert!(
             status.success(),
-            "building tests/fixtures/simple failed with status {status:?}"
+            "building examples/cli_simple failed with status {status:?}"
         );
     }
     binary
         .canonicalize()
-        .expect("simple binary path should resolve")
+        .expect("cli_simple binary path should resolve")
 }
 
 fn dbac_cmd() -> Command {
@@ -80,7 +76,11 @@ fn gdb_backend_override_runs_simple_debug_script_end_to_end() {
     ensure_simple_fixture_built();
 
     let output = dbac_cmd()
-        .args(["--backend", "gdb", "tests/fixtures/simple/debug.dbac"])
+        .args([
+            "--backend",
+            "gdb",
+            "examples/cli_simple/dbacs/cli_simple.dbac",
+        ])
         .output()
         .expect("failed to execute dbac --backend gdb against simple fixture");
 
@@ -97,16 +97,16 @@ fn gdb_backend_override_runs_simple_debug_script_end_to_end() {
 #[test]
 fn gdb_script_backend_runs_simple_without_cli_override() {
     let binary = ensure_simple_fixture_built();
-    let main_rs = Path::new("tests/fixtures/simple/src/main.rs")
+    let main_rs = Path::new("examples/cli_simple/src/main.rs")
         .canonicalize()
-        .expect("simple main.rs path should resolve");
+        .expect("cli_simple main.rs path should resolve");
     let script_path = temp_script_path("gdb_simple_native");
     let script = format!(
         r#"
 target({program:?}, backend = "gdb", timeout = "15s")
 
 breakpoint("{main_rs}:27")
-breakpoint(function = "simple::compute_score")
+breakpoint(function = "cli_simple::compute_score")
 
 run()
 
@@ -161,7 +161,7 @@ fn gdb_verbose_emits_dap_traffic_to_stderr() {
             "--verbose",
             "--backend",
             "gdb",
-            "tests/fixtures/simple/debug.dbac",
+            "examples/cli_simple/dbacs/cli_simple.dbac",
         ])
         .output()
         .expect("failed to execute dbac --verbose --backend gdb against simple fixture");

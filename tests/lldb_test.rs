@@ -2,21 +2,17 @@ use std::path::Path;
 use std::process::Command;
 
 fn ensure_simple_fixture_built() {
-    let binary = Path::new("tests/fixtures/simple/target/debug/simple");
+    let binary = Path::new("examples/cli_simple/target/debug/cli_simple");
     if binary.is_file() {
         return;
     }
     let status = Command::new("cargo")
-        .args([
-            "build",
-            "--manifest-path",
-            "tests/fixtures/simple/Cargo.toml",
-        ])
+        .args(["build", "--manifest-path", "examples/cli_simple/Cargo.toml"])
         .status()
-        .expect("failed to invoke cargo build for simple fixture");
+        .expect("failed to invoke cargo build for cli_simple example");
     assert!(
         status.success(),
-        "building tests/fixtures/simple failed with status {status:?}"
+        "building examples/cli_simple failed with status {status:?}"
     );
 }
 
@@ -29,7 +25,7 @@ fn lldb_runs_simple_debug_script_end_to_end() {
     ensure_simple_fixture_built();
 
     let output = dbac_cmd()
-        .arg("tests/fixtures/simple/debug.dbac")
+        .arg("examples/cli_simple/dbacs/cli_simple.dbac")
         .output()
         .expect("failed to execute dbac against simple fixture");
 
@@ -80,7 +76,7 @@ fn lldb_verbose_emits_dap_traffic_to_stderr() {
     ensure_simple_fixture_built();
 
     let output = dbac_cmd()
-        .args(["--verbose", "tests/fixtures/simple/debug.dbac"])
+        .args(["--verbose", "examples/cli_simple/dbacs/cli_simple.dbac"])
         .output()
         .expect("failed to execute dbac --verbose against simple fixture");
 

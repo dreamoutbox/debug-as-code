@@ -1,24 +1,24 @@
-# End-to-end CLI debugging example against tests/fixtures/simple.
+# End-to-end CLI debugging example against examples/cli_simple.
 #
-# Build fixtures first:
+# Run with the fast helper script (builds dbac if needed and the example):
+#   ./examples/cli_simple/debug.sh
+#   ./examples/cli_simple/debug.sh --backend gdb
+# Or run directly after building fixtures:
 #   ./scripts/fixtures-build.sh
-# Run from the repository root (or any working directory):
-#   dbac examples/cli_simple.dbac
-# Override the backend if desired:
-#   dbac --backend gdb examples/cli_simple.dbac
+#   dbac examples/cli_simple/dbacs/cli_simple.dbac
 
 target(
-    "../tests/fixtures/simple/target/debug/simple",
+    "../target/debug/cli_simple",
     backend = "lldb",
     timeout = "15s",
 )
 
-breakpoint("../tests/fixtures/simple/src/main.rs:27")
-breakpoint(function = "simple::compute_score")
+breakpoint("../src/main.rs:27")
+breakpoint(function = "cli_simple::compute_score")
 
 run()
 
-stop = wait_break("../tests/fixtures/simple/src/main.rs:27")
+stop = wait_break("../src/main.rs:27")
 print("stopped at:", stop.function, stop.file, stop.line)
 
 show("user.name")
