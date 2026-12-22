@@ -15,6 +15,52 @@ repeatable script that runs locally or in CI with text or NDJSON output.
 - **`curl`**: required by `curl(...)` in scripts.
 - **`cargo-nextest`**: required to run the test suite via `./scripts/test.sh`.
 
+## Installation
+
+Prebuilt binaries are published to GitHub Releases when a `v*` tag is pushed:
+
+| Platform | Target |
+| --- | --- |
+| Linux (x86_64) | `x86_64-unknown-linux-gnu` |
+| macOS (Apple Silicon) | `aarch64-apple-darwin` |
+| macOS (Intel) | `x86_64-apple-darwin` |
+
+Install the latest release with [scripts/install.sh](scripts/install.sh) (auto-detects
+OS/architecture, verifies the SHA-256 checksum, and installs `dbac` into
+`$HOME/.local/bin`):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/dreamoutbox/debug-as-code/main/scripts/install.sh | sh
+```
+
+Pin a version or override the install directory:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/dreamoutbox/debug-as-code/main/scripts/install.sh | VERSION=v0.1.0 sh
+
+curl -fsSL https://raw.githubusercontent.com/dreamoutbox/debug-as-code/main/scripts/install.sh | INSTALL_DIR="$HOME/bin" sh
+```
+
+If `$HOME/.local/bin` is not on your `PATH`, add it to your shell profile
+(`~/.bashrc` or `~/.zshrc`):
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+Verify the installation:
+
+```sh
+dbac --help
+```
+
+Note for Ubuntu 24.04 (`lldb-19`): if `lldb-dap` is installed as
+`/usr/bin/lldb-dap-19`, expose it on `PATH` with:
+
+```sh
+ln -sf /usr/bin/lldb-dap-19 "$HOME/.local/bin/lldb-dap"
+```
+
 ## Build and Test
 
 ```sh
