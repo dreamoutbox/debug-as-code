@@ -21,6 +21,7 @@ use crate::script::builtins::register_env_builtins;
 use crate::script::builtins::register_expect_builtins;
 use crate::script::builtins::register_http_builtins;
 use crate::script::builtins::register_inspect_builtins;
+use crate::script::builtins::register_shell_builtins;
 use crate::script::builtins::register_step_builtins;
 use crate::script::builtins::register_target_builtins;
 use crate::vars::VarStore;
@@ -182,6 +183,7 @@ fn build_stub_globals() -> Globals {
         .with(register_inspect_builtins)
         .with(register_step_builtins)
         .with(register_http_builtins)
+        .with(register_shell_builtins)
         .with(register_expect_builtins)
         .build()
 }

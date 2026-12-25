@@ -84,14 +84,14 @@ frame-scoped locals/args inspection.
   - [x] Add unit tests in `src/report/text_reporter_test.rs`, `src/report/json_reporter_test.rs`, and `src/engine/debug_session_test.rs`.
 - Done when: `./scripts/lint.sh && ./scripts/test.sh` pass with all `src/shell/`, reporter, and engine unit tests green.
 
-### Phase 4: Starlark `shell(...)` Builtin and End-to-End Tests [STATUS: TODO]
+### Phase 4: Starlark `shell(...)` Builtin and End-to-End Tests [STATUS: DONE]
 - Goal: Expose `shell(cmd, cwd = None, env = {}, timeout_ms = None, check = True) -> ShellResult` to `.dbac` scripts with check-mode validation and live integration tests.
 - Tasks:
-  - [ ] Add `ShellResultValue` in `src/script/values/shell_result_value.rs` (re-exported from `src/script/values/mod.rs`) exposing `.exit_code` (`int`), `.stdout` (`str`), `.stderr` (`str`), `.duration_ms` (`int`), and `ShellResultValue::stub()`.
-  - [ ] Add `RecordedAction::Shell` variant and `Display` formatting in `src/script/recorded_action.rs`.
-  - [ ] Add `src/script/builtins/shell_builtins.rs` implementing `shell(cmd, cwd = None, env = {}, timeout_ms = None, check = True)` with validation (non-empty `cmd`, non-empty `cwd` when set, positive `timeout_ms` when set), check-mode stubbing, and live delegation to `DebugSession::run_shell`; register in `src/script/builtins/mod.rs` and `src/script/evaluate.rs`.
-  - [ ] Add check-mode tests in `tests/script_test.rs` covering defaults, all kwargs, stub attributes, and validation errors.
-  - [ ] Add integration test suite `tests/shell_test.rs` verifying stdout/stderr/exit_code/duration_ms, relative `cwd`, custom `env`, `check = True` exit code `1` vs `check = False` non-zero return, `timeout_ms` exit code `2`, `--format json` `shell` event, and `secret_env(...)` redaction across stdout/stderr/JSON.
+  - [x] Add `ShellResultValue` in `src/script/values/shell_result_value.rs` (re-exported from `src/script/values/mod.rs`) exposing `.exit_code` (`int`), `.stdout` (`str`), `.stderr` (`str`), `.duration_ms` (`int`), and `ShellResultValue::stub()`.
+  - [x] Add `RecordedAction::Shell` variant and `Display` formatting in `src/script/recorded_action.rs`.
+  - [x] Add `src/script/builtins/shell_builtins.rs` implementing `shell(cmd, cwd = None, env = {}, timeout_ms = None, check = True)` with validation (non-empty `cmd`, non-empty `cwd` when set, positive `timeout_ms` when set), check-mode stubbing, and live delegation to `DebugSession::run_shell`; register in `src/script/builtins/mod.rs` and `src/script/evaluate.rs`.
+  - [x] Add check-mode tests in `tests/script_test.rs` covering defaults, all kwargs, stub attributes, and validation errors.
+  - [x] Add integration test suite `tests/shell_test.rs` verifying stdout/stderr/exit_code/duration_ms, relative `cwd`, custom `env`, `check = True` exit code `1` vs `check = False` non-zero return, `timeout_ms` exit code `2`, `--format json` `shell` event, and `secret_env(...)` redaction across stdout/stderr/JSON.
 - Done when: `./scripts/lint.sh && ./scripts/test.sh` pass with all new `shell(...)` check-mode and live integration tests green.
 
 ### Phase 5: Redesigned Structured `curl(...)` Builtin [STATUS: TODO]
