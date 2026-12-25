@@ -1,0 +1,54 @@
+# Minimal structured curl(...) example against a zero-dependency echo server.
+#
+# Run with the fast helper script:
+#   ./examples/curl/debug.sh
+# Or run directly after building fixtures:
+#   ./scripts/fixtures-build.sh
+#   NO_PROXY=127.0.0.1,localhost dbac examples/curl/dbacs/curl.dbac
+
+PORT = env("PORT", default = "18080")
+BASE_URL = env("BASE_URL", default = "http://127.0.0.1:" + PORT)
+
+target(
+    "../target/debug/curl_demo",
+    args = ["--port", PORT],
+    backend = "lldb",
+    timeout_ms = 15000,
+)
+
+start()
+wait_http(BASE_URL + "/health")
+
+get_resp = curl(url = BASE_URL + "/health").wait()
+expect(get_resp.status == 200, "GET /health should return 200")
+print("GET:", get_resp.status, get_resp.body)
+
+json_resp = curl(
+    url = BASE_URL + "/echo",
+    method = "POST",
+    headers = {"X-Demo": "1"},
+    body_json = {"key": "value"},
+).wait()
+expect(json_resp.status == 200, "JSON POST should return 200")
+print("JSON:", json_resp.status)
+print(json_resp.body)
+
+text_resp = curl(
+    url = BASE_URL + "/echo",
+    method = "POST",
+    body_text = "hello, world!",
+).wait()
+expect(text_resp.status == 200, "text POST should return 200")
+print("TEXT:", text_resp.status)
+print(text_resp.body)
+
+file_resp = curl(
+    url = BASE_URL + "/echo",
+    method = "POST",
+    files = ["../sample.txt", "doc=@../sample.txt"],
+).wait()
+expect(file_resp.status == 200, "multipart POST should return 200")
+print("FILES:", file_resp.status)
+print(file_resp.body)
+
+stop(kill = True)

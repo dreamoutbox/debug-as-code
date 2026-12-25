@@ -1,0 +1,30 @@
+# Minimal stack frame inspection and caller-frame selection example.
+#
+# Run with the fast helper script:
+#   ./examples/stack_frames/debug.sh
+#   ./examples/stack_frames/debug.sh --backend gdb
+# Or run directly after building fixtures:
+#   ./scripts/fixtures-build.sh
+#   dbac examples/stack_frames/dbacs/stack_frames.dbac
+
+target(
+    "../target/debug/stack_frames",
+    backend = "lldb",
+    timeout_ms = 15000,
+)
+
+breakpoint(function = "stack_frames::inner")
+
+start()
+wait_break()
+
+show_stack(limit = 4)
+print("inner args:", args())
+
+caller = select_frame(1)
+print("selected:", caller.index, caller.function)
+show("base")
+print("outer args:", args())
+print("outer locals:", locals())
+
+resume()

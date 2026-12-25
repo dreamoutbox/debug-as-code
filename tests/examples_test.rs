@@ -59,10 +59,12 @@ fn run_web_example(script_path: &str) -> (Output, String, String) {
 fn examples_pass_check_mode() {
     for script in [
         "examples/cli_simple/dbacs/cli_simple.dbac",
-        "examples/cli_simple/dbacs/stack_frames.dbac",
+        "examples/curl/dbacs/curl.dbac",
         "examples/return_value/dbacs/primitive_return.dbac",
         "examples/return_value/dbacs/struct_return.dbac",
         "examples/rust_string/dbacs/string.dbac",
+        "examples/shell/dbacs/shell.dbac",
+        "examples/stack_frames/dbacs/stack_frames.dbac",
         "examples/start_stop/dbacs/start_stop.dbac",
         "examples/start_stop/dbacs/stop_kill.dbac",
         "examples/web_server/dbacs/web_login.dbac",
@@ -356,8 +358,8 @@ fn example_rust_string_runs_on_lldb_and_gdb() {
 
 #[test]
 fn example_stack_frames_runs_on_lldb_and_gdb() {
-    ensure_fixture_built("cli_simple");
-    let script = "examples/cli_simple/dbacs/stack_frames.dbac";
+    ensure_fixture_built("stack_frames");
+    let script = "examples/stack_frames/dbacs/stack_frames.dbac";
 
     for backend in ["lldb", "gdb"] {
         let output = dbac_cmd()
@@ -373,14 +375,82 @@ fn example_stack_frames_runs_on_lldb_and_gdb() {
             output.status
         );
         assert!(
-            stdout.contains("+++ SHELL ")
-                && stdout.contains("shell: running stack_frames example exit= 0")
-                && stdout.contains("+++ STACK:")
+            stdout.contains("+++ STACK:")
                 && stdout.contains("+++ FRAME #1 ")
-                && stdout.contains("+++ ARGS:")
-                && stdout.contains("+++ level = 3")
-                && stdout.contains("compute_score returned: 35"),
+                && stdout.contains("+++ base = 30")
+                && stdout.contains("selected: 1 stack_frames::outer"),
             "{script} ({backend}) unexpected stdout:\n{stdout}"
         );
     }
+}
+
+#[test]
+fn example_shell_runs_end_to_end() {
+    let script = "examples/shell/dbacs/shell.dbac";
+    let output = dbac_cmd()
+        .arg(script)
+        .output()
+        .expect("failed to execute shell example");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "{script} exited with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
+        output.status
+    );
+    assert!(
+        stdout.contains("stdout: hello from shell")
+            && stdout.contains("env stdout: hi dbac")
+            && stdout.contains("failed exit_code: 3"),
+        "{script} unexpected stdout:\n{stdout}"
+    );
+}
+
+#[test]
+fn example_curl_runs_end_to_end() {
+    let binary = Path::new("examples/curl/target/debug/curl_demo");
+    if !binary.is_file() {
+        let status = Command::new("cargo")
+            .args(["build", "--manifest-path", "examples/curl/Cargo.toml"])
+            .status()
+            .expect("failed to invoke cargo build for curl example");
+        assert!(
+            status.success(),
+            "building examples/curl/Cargo.toml failed with status {status:?}"
+        );
+    }
+    let port = free_ephemeral_port();
+    let base_url = format!("http://127.0.0.1:{port}");
+    let script = "examples/curl/dbacs/curl.dbac";
+
+    let output = dbac_cmd()
+        .arg(script)
+        .env("NO_PROXY", "127.0.0.1,localhost")
+        .env("no_proxy", "127.0.0.1,localhost")
+        .env("PORT", port.to_string())
+        .env("BASE_URL", &base_url)
+        .output()
+        .expect("failed to execute curl example");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "{script} exited with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
+        output.status
+    );
+    assert!(
+        stdout.contains("GET: 200 ok")
+            && stdout.contains("JSON: 200")
+            && stdout.contains("x-demo=1")
+            && stdout.contains(r#"{"key":"value"}"#)
+            && stdout.contains("TEXT: 200")
+            && stdout.contains("hello, world!")
+            && stdout.contains("FILES: 200")
+            && stdout.contains("name=\"file1\"")
+            && stdout.contains("name=\"doc\"")
+            && stdout.contains("hello from sample.txt"),
+        "{script} unexpected stdout:\n{stdout}"
+    );
 }

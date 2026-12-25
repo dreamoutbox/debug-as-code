@@ -1,0 +1,20 @@
+# Minimal shell(...) command execution example.
+#
+# Run with the fast helper script:
+#   ./examples/shell/debug.sh
+# Or run directly:
+#   dbac examples/shell/dbacs/shell.dbac
+
+ok = shell("printf 'hello from shell'")
+print("stdout:", ok.stdout)
+print("exit_code:", ok.exit_code)
+expect(ok.exit_code == 0, "basic shell command should exit 0")
+
+env_res = shell("printf '%s' \"$GREETING\"", env = {"GREETING": "hi dbac"})
+print("env stdout:", env_res.stdout)
+expect(env_res.stdout == "hi dbac", "env variable should be passed to shell command")
+
+failed = shell("echo 'expected error' >&2; exit 3", check = False)
+print("failed exit_code:", failed.exit_code)
+print("failed stderr:", failed.stderr.strip())
+expect(failed.exit_code == 3, "check = False should return non-zero exit code")

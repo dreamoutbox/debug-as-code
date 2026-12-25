@@ -79,9 +79,12 @@ file):
 
 ```
 examples/
-  cli_simple/      # CLI target with breakpoints, stepping, inspection, and stack frames
+  cli_simple/      # CLI target with breakpoints, stepping, and inspection
     dbacs/cli_simple.dbac
-    dbacs/stack_frames.dbac
+    debug.sh
+  curl/            # Structured curl() demo against a zero-dep echo server
+    dbacs/curl.dbac
+    sample.txt
     debug.sh
   return_value/    # Minimal primitive and struct return-value capture
     dbacs/primitive_return.dbac
@@ -89,6 +92,12 @@ examples/
     debug.sh
   rust_string/     # String return-value capture without trailing LLDB block brace
     dbacs/string.dbac
+    debug.sh
+  shell/           # Synchronous shell() command execution demo
+    dbacs/shell.dbac
+    debug.sh
+  stack_frames/    # Minimal stack frame inspection and caller-frame selection
+    dbacs/stack_frames.dbac
     debug.sh
   start_stop/      # Start, graceful stop, restart, and stop(kill = True)
     dbacs/start_stop.dbac
@@ -104,10 +113,17 @@ examples/
 Run via each example's `debug.sh` helper:
 
 ```sh
-# CLI debugging and stack frame examples (lldb-dap by default)
+# CLI debugging example (lldb-dap by default)
 ./examples/cli_simple/debug.sh
-./examples/cli_simple/debug.sh stack_frames
 ./examples/cli_simple/debug.sh --backend gdb
+
+# Minimal stack frame inspection example
+./examples/stack_frames/debug.sh
+./examples/stack_frames/debug.sh --backend gdb
+
+# Minimal shell() and structured curl() examples
+./examples/shell/debug.sh
+./examples/curl/debug.sh
 
 # Minimal return-value examples (primitive, struct, and String)
 ./examples/return_value/debug.sh
