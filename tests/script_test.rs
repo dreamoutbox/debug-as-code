@@ -472,3 +472,75 @@ stop(kill = True, timeout_ms = 500)
         "removed run() builtin must fail validation"
     );
 }
+
+#[test]
+fn shell_builtin_defaults_kwargs_stub_and_validation() {
+    let script = r#"
+res = shell("echo hi")
+expect(res.exit_code == 0, "shell stub exit_code mismatch")
+expect(res.stdout == "<stub:stdout>", "shell stub stdout mismatch")
+expect(res.stderr == "", "shell stub stderr mismatch")
+expect(res.duration_ms == 0, "shell stub duration_ms mismatch")
+
+shell("env", cwd = "subdir", env = {"FOO": "bar"}, timeout_ms = 1500, check = False)
+"#;
+
+    let actions =
+        check_script(Path::new("shell_ok.dbac"), script).expect("shell() check script should pass");
+
+    assert_eq!(
+        actions,
+        vec![
+            RecordedAction::Shell {
+                cmd: "echo hi".to_owned(),
+                cwd: None,
+                env: BTreeMap::new(),
+                timeout: None,
+                check: true,
+            },
+            RecordedAction::Expect {
+                condition: true,
+                message: "shell stub exit_code mismatch".to_owned(),
+            },
+            RecordedAction::Expect {
+                condition: true,
+                message: "shell stub stdout mismatch".to_owned(),
+            },
+            RecordedAction::Expect {
+                condition: true,
+                message: "shell stub stderr mismatch".to_owned(),
+            },
+            RecordedAction::Expect {
+                condition: true,
+                message: "shell stub duration_ms mismatch".to_owned(),
+            },
+            RecordedAction::Shell {
+                cmd: "env".to_owned(),
+                cwd: Some("subdir".to_owned()),
+                env: BTreeMap::from([("FOO".to_owned(), "bar".to_owned())]),
+                timeout: Some(Duration::from_millis(1500)),
+                check: false,
+            },
+        ]
+    );
+
+    assert_eq!(actions[0].to_string(), r#"shell("echo hi")"#);
+    assert_eq!(
+        actions[5].to_string(),
+        r#"shell("env", cwd=subdir, env={"FOO": "bar"}, timeout_ms=1500, check=false)"#
+    );
+
+    let invalid_cases = [
+        r#"shell("")"#,
+        r#"shell("   ")"#,
+        r#"shell("echo hi", cwd = "")"#,
+        r#"shell("echo hi", timeout_ms = 0)"#,
+        r#"shell("echo hi", timeout_ms = -10)"#,
+    ];
+    for bad in invalid_cases {
+        assert!(
+            check_script(Path::new("shell_bad.dbac"), bad).is_err(),
+            "expected validation error for {bad}"
+        );
+    }
+}

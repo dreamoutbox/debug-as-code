@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
@@ -48,6 +49,13 @@ pub enum RecordedAction {
     },
     WaitRequest {
         id: usize,
+    },
+    Shell {
+        cmd: String,
+        cwd: Option<String>,
+        env: BTreeMap<String, String>,
+        timeout: Option<Duration>,
+        check: bool,
     },
     Expect {
         condition: bool,
@@ -113,6 +121,28 @@ impl fmt::Display for RecordedAction {
             Self::Resume => f.write_str("resume()"),
             Self::Curl { args } => write!(f, "curl({args:?})"),
             Self::WaitRequest { id } => write!(f, "request[{id}].wait()"),
+            Self::Shell {
+                cmd,
+                cwd,
+                env,
+                timeout,
+                check,
+            } => {
+                write!(f, "shell({cmd:?}")?;
+                if let Some(cwd_path) = cwd.as_deref() {
+                    write!(f, ", cwd={cwd_path}")?;
+                }
+                if !env.is_empty() {
+                    write!(f, ", env={env:?}")?;
+                }
+                if let Some(dur) = timeout {
+                    write!(f, ", timeout_ms={}", dur.as_millis())?;
+                }
+                if !check {
+                    f.write_str(", check=false")?;
+                }
+                f.write_str(")")
+            }
             Self::Expect { condition, message } if message.is_empty() => {
                 write!(f, "expect({condition})")
             }
