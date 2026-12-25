@@ -142,15 +142,15 @@ frame-scoped locals/args inspection.
     - Verify out-of-range `select_frame(999)` exits with code `1` and `--format json` emits `stack_trace`, `frame`, `locals`, and `args` events.
 - Done when: `./scripts/fixtures-build.sh && ./scripts/lint.sh && ./scripts/test.sh` pass with all stack-frame tests green on both LLDB and GDB.
 
-### Phase 8: Examples, Documentation, and End-to-End Verification [STATUS: TODO]
+### Phase 8: Examples, Documentation, and End-to-End Verification [STATUS: DONE]
 - Goal: Add example coverage for stack frames and shell execution, update user and AI documentation, and verify all examples end-to-end.
 - Tasks:
-  - [ ] Add `examples/cli_simple/dbacs/stack_frames.dbac` demonstrating `stack()`, `show_stack()`, `select_frame(...)`, `locals()`, `args()`, `show(...)` in a caller frame, and `shell(...)`, and add it to `tests/examples_test.rs`.
-  - [ ] Update `README.md` and `docs/ai-guide.md` (which backs `dbac --help-ai`):
+  - [x] Add `examples/cli_simple/dbacs/stack_frames.dbac` demonstrating `stack()`, `show_stack()`, `select_frame(...)`, `locals()`, `args()`, `show(...)` in a caller frame, and `shell(...)`, and add it to `tests/examples_test.rs`.
+  - [x] Update `README.md` and `docs/ai-guide.md` (which backs `dbac --help-ai`):
     - Document `+++ ` text log prefix vs unprefixed script `print()`.
     - Document `shell(...)` and `ShellResult`, structured `curl(...)`, and `stack()`/`show_stack()`/`select_frame()`/`locals()`/`args()`/`show_args()`/`Frame`.
     - Update the NDJSON Output Events table with `shell`, `frame`, and `args`, and list `examples/rust_string` and `stack_frames.dbac` in Quickstart.
-  - [ ] Update `docs/backend-notes.md` with verified LLDB `thread info` multi-line return value notes and LLDB vs GDB caller-frame `scopes`/`args` findings.
+  - [x] Update `docs/backend-notes.md` with verified LLDB `thread info` multi-line return value notes and LLDB vs GDB caller-frame `scopes`/`args` findings.
 - Done when: `./scripts/build.sh && ./scripts/fixtures-build.sh && ./scripts/lint.sh && ./scripts/test.sh` pass, and smoke-running `./examples/rust_string/debug.sh`, `./examples/cli_simple/debug.sh`, `./examples/cli_simple/debug.sh stack_frames`, `./examples/return_value/debug.sh`, and `./examples/web_server/debug.sh` all succeed cleanly.
 
 ---

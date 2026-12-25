@@ -1,0 +1,46 @@
+# Stack frame inspection, caller-frame selection, args/locals, and shell() example.
+#
+# Run with the fast helper script:
+#   ./examples/cli_simple/debug.sh stack_frames
+#   ./examples/cli_simple/debug.sh stack_frames --backend gdb
+# Or run directly after building fixtures:
+#   ./scripts/fixtures-build.sh
+#   dbac examples/cli_simple/dbacs/stack_frames.dbac
+
+info = shell("printf 'running stack_frames example'")
+print("shell:", info.stdout, "exit=", info.exit_code)
+
+target(
+    "../target/debug/cli_simple",
+    backend = "lldb",
+    timeout_ms = 15000,
+)
+
+breakpoint(function = "cli_simple::compute_score")
+
+start()
+wait_break()
+
+frames = stack(limit = 5)
+print("frame count:", len(frames))
+show_stack(limit = 5)
+
+# Inspect arguments in the innermost frame (compute_score).
+print("frame 0 args:", args())
+show_args()
+
+# Select caller frame 1 (verify_user) and inspect its locals, args, and expressions.
+caller = select_frame(1)
+print("selected:", caller.index, caller.function)
+show("level")
+show("greeting")
+print("caller args:", args())
+print("caller locals:", locals())
+show_locals()
+
+# Switch back to frame 0 using the Frame object, then step out to verify_user.
+select_frame(frames[0])
+score_ret = step_out()
+print("compute_score returned:", score_ret)
+
+resume()

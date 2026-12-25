@@ -90,22 +90,50 @@ wait_http("http://127.0.0.1:8080/health", timeout_ms = 5000)
 # Pause script execution for `duration_ms` milliseconds.
 sleep(250)
 
-# Spawn curl asynchronously with a non-empty argument list.
+# Run a shell command synchronously via `sh -c`. Relative `cwd` resolves against script dir.
+# Fails with exit code 1 on non-zero exit unless `check = False`.
+# Returns `ShellResult` with `.exit_code`, `.stdout`, `.stderr`, and `.duration_ms`.
+info = shell("echo hello", cwd = None, env = {}, timeout_ms = 5000, check = True)
+
+# Spawn curl asynchronously with structured arguments.
+# `body_json`, `body_text`, and `files` are mutually exclusive.
+# Relative paths inside `files` resolve against script dir; bare paths become `file<N>=@<path>`.
 # Returns a `Request` handle whose `.wait()` returns `Response`.
-req = curl(["-X", "POST", "http://127.0.0.1:8080/login", "-u", "admin:" + password])
+req = curl(
+    url = "http://127.0.0.1:8080/login",
+    method = "POST",
+    headers = {"X-Trace": "abc"},
+    body_json = {"remember": True},
+    auth = "admin:" + password,
+)
+# Alternatives: body_text = "hello, world!" or files = ["a.jpg", "file2=@b.pdf"]
 
 # Wait for the next breakpoint stop (optionally matching "file:line" and overriding timeout_ms).
 # Returns a `Stop` value with `.file`, `.line`, and `.function`.
 hit = wait_break("../src/main.rs:27", timeout_ms = 5000)
 
-# Evaluate `expr` in the current frame and emit it to the reporter.
+# Inspect the call stack (default limit 20). Returns `list[Frame]`.
+frames = stack(limit = 5)
+show_stack(limit = 5)
+
+# Select an active frame by zero-based index or `Frame` object. Returns `Frame`.
+# Resets to frame 0 automatically on step, wait_break, resume, start, and stop.
+select_frame(1)
+select_frame(frames[0])
+
+# Evaluate `expr` in the currently selected frame and emit it to the reporter.
 show("username")
 
-# Evaluate `expr` in the current frame and return its formatted value as `str`.
+# Evaluate `expr` in the currently selected frame and return its formatted value as `str`.
 user_name = value("username")
 
-# Emit variables from the backend's local scopes (`Locals` on lldb, `Arguments`/`Locals` on gdb).
+# Emit or return variables from the selected frame's local scopes.
 show_locals()
+frame_locals = locals()
+
+# Emit or return arguments for the selected frame.
+show_args()
+frame_args = args()
 
 # Step over the current line and emit the new stop location.
 step_over()
@@ -142,8 +170,15 @@ stop(kill = True)
 | Type | Attributes / Methods |
 | --- | --- |
 | `Stop` | `file` (`str`), `line` (`int`), `function` (`str`) |
+| `Frame` | `index` (`int`), `function` (`str`), `file` (`str`), `line` (`int`), `column` (`int`) |
+| `ShellResult` | `exit_code` (`int`), `stdout` (`str`), `stderr` (`str`), `duration_ms` (`int`) |
 | `Request` | `.wait() -> Response` (waits for the background `curl` call to finish) |
 | `Response` | `status` (`int`), `body` (`str`), `duration_ms` (`int`) |
+
+In `--format text` mode, `dbac` engine lines are prefixed with `+++ ` (for
+example `+++ START`, `+++ STOP`, `+++ STEP`, `+++ RETURN`, `+++ RESUME`,
+`+++ STACK:`, `+++ FRAME #1`, `+++ ARGS:`, `+++ SHELL`), while script
+`print(...)` output is unprefixed.
 
 ## Complete Examples
 
@@ -232,7 +267,7 @@ breakpoint(function = "web_server::verify_login")
 start()
 wait_http(BASE_URL + "/health")
 
-login = curl(["-X", "POST", BASE_URL + "/login", "-u", USER + ":" + PASSWORD])
+login = curl(url = BASE_URL + "/login", method = "POST", auth = USER + ":" + PASSWORD)
 
 hit = wait_break()
 print("stopped in:", hit.function, hit.file, hit.line)
@@ -267,7 +302,7 @@ start()
 wait_http(BASE_URL + "/health")
 
 for attempt in range(3):
-    req = curl(["-X", "POST", BASE_URL + "/login", "-u", USER + ":" + PASSWORD])
+    req = curl(url = BASE_URL + "/login", method = "POST", auth = USER + ":" + PASSWORD)
     hit = wait_break()
     print("iteration", attempt + 1, "stopped in:", hit.function)
     show("username")
@@ -324,6 +359,9 @@ discriminator field:
 | `info` | `message` |
 | `error` | `message` |
 | `stack_trace` | `frames` (array of strings) |
+| `frame` | `index`, `file`, `line`, `function` |
+| `args` | `variables` (array of `{name, value}`) |
+| `shell` | `command`, `exit_code`, `duration_ms` |
 | `action` | `action` (emitted only in `--check` mode) |
 
 ## Secret Masking

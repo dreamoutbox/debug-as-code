@@ -59,6 +59,7 @@ fn run_web_example(script_path: &str) -> (Output, String, String) {
 fn examples_pass_check_mode() {
     for script in [
         "examples/cli_simple/dbacs/cli_simple.dbac",
+        "examples/cli_simple/dbacs/stack_frames.dbac",
         "examples/return_value/dbacs/primitive_return.dbac",
         "examples/return_value/dbacs/struct_return.dbac",
         "examples/rust_string/dbacs/string.dbac",
@@ -349,6 +350,37 @@ fn example_rust_string_runs_on_lldb_and_gdb() {
         assert!(
             !stdout.contains("\"Hello, abc!\" {"),
             "{script} ({backend}) unexpected trailing '{{' in stdout:\n{stdout}"
+        );
+    }
+}
+
+#[test]
+fn example_stack_frames_runs_on_lldb_and_gdb() {
+    ensure_fixture_built("cli_simple");
+    let script = "examples/cli_simple/dbacs/stack_frames.dbac";
+
+    for backend in ["lldb", "gdb"] {
+        let output = dbac_cmd()
+            .args(["--backend", backend, script])
+            .output()
+            .expect("failed to execute stack_frames example");
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success(),
+            "{script} ({backend}) exited with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
+            output.status
+        );
+        assert!(
+            stdout.contains("+++ SHELL ")
+                && stdout.contains("shell: running stack_frames example exit= 0")
+                && stdout.contains("+++ STACK:")
+                && stdout.contains("+++ FRAME #1 ")
+                && stdout.contains("+++ ARGS:")
+                && stdout.contains("+++ level = 3")
+                && stdout.contains("compute_score returned: 35"),
+            "{script} ({backend}) unexpected stdout:\n{stdout}"
         );
     }
 }

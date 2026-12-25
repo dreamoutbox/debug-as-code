@@ -336,3 +336,45 @@ Notes:
 - On `lldb-dap` 19.1.1, `postRunCommands: ["process handle SIGTERM -p true -s false"]` lets external `SIGTERM` pass directly to the debuggee without pausing in the debugger; `kill -TERM <pid>` produces `event exited` followed by `event terminated`.
 - On `gdb -i dap` 15.1, DAP `terminate` stops all threads cleanly and emits `event exited`, `event terminated`, and `response terminate (success: true)`.
 - If graceful exit times out (or when `stop(kill = True)` is requested), escalate with `SIGKILL` to the debuggee PID (when known), bounded `disconnect(terminateDebuggee = true)`, and adapter process reap.
+
+---
+
+## Multi-Line Return Values and Caller-Frame Inspection
+
+### `lldb-dap` `thread info` Multi-Line Summary Blocks
+
+On `alloc::string::String` (and similarly `Option`/`Vec`), `lldb-dap` 19.1.1's
+`evaluate("thread info", frameId, context: "repl")` prints a summary followed
+by an opening brace for the child block:
+
+```text
+Return value: (alloc::string::String) $0 = "Hello, abc!" {
+  vec = size=11 {
+    buf = {inner:{ptr:{pointer:"Hello, abc!"}, cap:{0:16}, alloc:{}}, _marker:{}}
+    len = 11
+  }
+}
+```
+
+`parse_thread_info_return_value` counts unquoted `{`/`}` (tracking quotes and
+escapes), strips an unbalanced trailing `{` to keep the clean summary
+(`"Hello, abc!"`), and collapses brace-only multi-line struct dumps (`$0 = {\n
+... \n}`) onto a single line.
+
+### Caller-Frame `stackTrace`, `scopes`, and `args` Isolation
+
+Verified against `examples/cli_simple` stopped in `cli_simple::compute_score`
+(called by `verify_user` from `main`):
+
+| Behavior | `lldb-dap` (LLVM 19.1.1) | `gdb -i dap` (GNU 15.1) |
+| --- | --- | --- |
+| `stackTrace(0, 20)` | Returns 20 frames including std/runtime (`#0 compute_score`, `#1 verify_user`, `#2 main`) | Returns 3 frames (`#0 compute_score`, `#1 verify_user`, `#2 main`) |
+| `evaluate(expr, frame1, "watch")` | Resolves caller-frame variables directly even before `scopes(frame1)` | Resolves caller-frame variables directly |
+| Separate `Arguments` scope | No (args and locals merged into `Locals`) | Yes (`Arguments` and `Locals`; frame with no args omits `Arguments`) |
+| `evaluate("frame variable --no-locals", frameId, "repl")` | **Ignores `frameId`** and uses LLDB's internally selected frame | Not needed (uses DAP `Arguments` scope) |
+
+Because `lldb-dap` 19.1.1 updates its internally selected frame when handling
+`scopes(frameId)`, `LldbAdapter::extract_frame_args` calls
+`client.scopes(frame_id)?` immediately before
+`client.evaluate("frame variable --no-locals", Some(frame_id), "repl")?` and
+parses the top-level entries with `parse_frame_variables`.

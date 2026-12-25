@@ -79,12 +79,16 @@ file):
 
 ```
 examples/
-  cli_simple/      # CLI target with breakpoints, stepping, and inspection
+  cli_simple/      # CLI target with breakpoints, stepping, inspection, and stack frames
     dbacs/cli_simple.dbac
+    dbacs/stack_frames.dbac
     debug.sh
   return_value/    # Minimal primitive and struct return-value capture
     dbacs/primitive_return.dbac
     dbacs/struct_return.dbac
+    debug.sh
+  rust_string/     # String return-value capture without trailing LLDB block brace
+    dbacs/string.dbac
     debug.sh
   start_stop/      # Start, graceful stop, restart, and stop(kill = True)
     dbacs/start_stop.dbac
@@ -100,14 +104,17 @@ examples/
 Run via each example's `debug.sh` helper:
 
 ```sh
-# CLI debugging example (lldb-dap by default)
+# CLI debugging and stack frame examples (lldb-dap by default)
 ./examples/cli_simple/debug.sh
+./examples/cli_simple/debug.sh stack_frames
 ./examples/cli_simple/debug.sh --backend gdb
 
-# Minimal return-value examples (primitive and struct)
+# Minimal return-value examples (primitive, struct, and String)
 ./examples/return_value/debug.sh
 ./examples/return_value/debug.sh struct_return
 ./examples/return_value/debug.sh struct_return --backend gdb
+./examples/rust_string/debug.sh
+./examples/rust_string/debug.sh --backend gdb
 
 # Start, graceful stop, restart, and force-kill examples
 ./examples/start_stop/debug.sh
@@ -210,22 +217,50 @@ wait_http("http://127.0.0.1:8080/health", timeout_ms = 5000)
 # Pause script execution for `duration_ms` milliseconds.
 sleep(250)
 
-# Spawn curl asynchronously with a non-empty argument list.
+# Run a shell command synchronously via `sh -c`. Relative `cwd` resolves against script dir.
+# Fails with exit code 1 on non-zero exit unless `check = False`.
+# Returns `ShellResult` with `.exit_code`, `.stdout`, `.stderr`, and `.duration_ms`.
+info = shell("echo hello", cwd = None, env = {}, timeout_ms = 5000, check = True)
+
+# Spawn curl asynchronously with structured arguments.
+# `body_json`, `body_text`, and `files` are mutually exclusive.
+# Relative paths inside `files` resolve against script dir; bare paths become `file<N>=@<path>`.
 # Returns a `Request` handle whose `.wait()` returns `Response`.
-req = curl(["-X", "POST", "http://127.0.0.1:8080/login", "-u", "admin:" + password])
+req = curl(
+    url = "http://127.0.0.1:8080/login",
+    method = "POST",
+    headers = {"X-Trace": "abc"},
+    body_json = {"remember": True},
+    auth = "admin:" + password,
+)
+# Alternatives: body_text = "hello, world!" or files = ["a.jpg", "file2=@b.pdf"]
 
 # Wait for the next breakpoint stop (optionally matching "file:line" and overriding timeout_ms).
 # Returns a `Stop` value with `.file`, `.line`, and `.function`.
 hit = wait_break("../src/main.rs:27", timeout_ms = 5000)
 
-# Evaluate `expr` in the current frame and emit it to the reporter.
+# Inspect the call stack (default limit 20). Returns `list[Frame]`.
+frames = stack(limit = 5)
+show_stack(limit = 5)
+
+# Select an active frame by zero-based index or `Frame` object. Returns `Frame`.
+# Resets to frame 0 automatically on step, wait_break, resume, start, and stop.
+select_frame(1)
+select_frame(frames[0])
+
+# Evaluate `expr` in the currently selected frame and emit it to the reporter.
 show("username")
 
-# Evaluate `expr` in the current frame and return its formatted value as `str`.
+# Evaluate `expr` in the currently selected frame and return its formatted value as `str`.
 user_name = value("username")
 
-# Emit variables from the backend's local scopes (`Locals` on lldb, `Arguments`/`Locals` on gdb).
+# Emit or return variables from the selected frame's local scopes.
 show_locals()
+frame_locals = locals()
+
+# Emit or return arguments for the selected frame.
+show_args()
+frame_args = args()
 
 # Step over the current line and emit the new stop location.
 step_over()
@@ -270,8 +305,19 @@ that script.
 | Type | Attributes / Methods |
 | --- | --- |
 | `Stop` | `file` (`str`), `line` (`int`), `function` (`str`) |
+| `Frame` | `index` (`int`), `function` (`str`), `file` (`str`), `line` (`int`), `column` (`int`) |
+| `ShellResult` | `exit_code` (`int`), `stdout` (`str`), `stderr` (`str`), `duration_ms` (`int`) |
 | `Request` | `.wait() -> Response` (waits for the background `curl` call to finish) |
 | `Response` | `status` (`int`), `body` (`str`), `duration_ms` (`int`) |
+
+## Text Output Prefix
+
+In default `--format text` mode, `dbac` engine lines (`+++ START`, `+++ STOP`,
+`+++ STEP`, `+++ RETURN`, `+++ RESUME`, `+++ LOCALS:`, `+++ ARGS:`, `+++ STACK:`,
+`+++ FRAME #...`, `+++ SHELL ...`, `+++ STOP_TARGET ...`, etc.) are prefixed
+with `+++ `. Output from Starlark `print(...)` is emitted unprefixed so script
+messages stand out cleanly from debugger transcript lines. `--format json` and
+`--check` text output are unchanged.
 
 ## Secret Masking
 
@@ -303,6 +349,9 @@ discriminator field:
 | `info` | `message` |
 | `error` | `message` |
 | `stack_trace` | `frames` (array of strings) |
+| `frame` | `index`, `file`, `line`, `function` |
+| `args` | `variables` (array of `{name, value}`) |
+| `shell` | `command`, `exit_code`, `duration_ms` |
 | `action` | `action` (emitted only in `--check` mode) |
 
 ## Differences from Python
