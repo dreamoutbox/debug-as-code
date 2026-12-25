@@ -7,7 +7,8 @@ use crate::vars::Redactor;
 ///
 /// Every variant carries an `"event"` discriminator tag in `snake_case`:
 /// `target_start`, `target_stop`, `stop`, `show`, `locals`, `step`, `return_value`,
-/// `resume`, `print`, `info`, `error`, `stack_trace`, `shell`, or `action` (used in `--check` mode).
+/// `resume`, `print`, `info`, `error`, `stack_trace`, `frame`, `args`, `shell`, or
+/// `action` (used in `--check` mode).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum ReportEvent {
@@ -52,6 +53,15 @@ pub enum ReportEvent {
     StackTrace {
         frames: Vec<String>,
     },
+    Frame {
+        index: usize,
+        file: String,
+        line: u32,
+        function: String,
+    },
+    Args {
+        variables: Vec<ReportVariable>,
+    },
     Shell {
         command: String,
         exit_code: i32,
@@ -88,13 +98,7 @@ impl ReportEvent {
                 value: redactor.redact(value),
             },
             Self::Locals { variables } => Self::Locals {
-                variables: variables
-                    .iter()
-                    .map(|var| ReportVariable {
-                        name: redactor.redact(&var.name),
-                        value: redactor.redact(&var.value),
-                    })
-                    .collect(),
+                variables: redact_variables(variables, redactor),
             },
             Self::Step {
                 kind,
@@ -123,6 +127,20 @@ impl ReportEvent {
             Self::StackTrace { frames } => Self::StackTrace {
                 frames: frames.iter().map(|frame| redactor.redact(frame)).collect(),
             },
+            Self::Frame {
+                index,
+                file,
+                line,
+                function,
+            } => Self::Frame {
+                index: *index,
+                file: redactor.redact(file),
+                line: *line,
+                function: redactor.redact(function),
+            },
+            Self::Args { variables } => Self::Args {
+                variables: redact_variables(variables, redactor),
+            },
             Self::Shell {
                 command,
                 exit_code,
@@ -137,4 +155,14 @@ impl ReportEvent {
             },
         }
     }
+}
+
+fn redact_variables(variables: &[ReportVariable], redactor: &Redactor) -> Vec<ReportVariable> {
+    variables
+        .iter()
+        .map(|var| ReportVariable {
+            name: redactor.redact(&var.name),
+            value: redactor.redact(&var.value),
+        })
+        .collect()
 }

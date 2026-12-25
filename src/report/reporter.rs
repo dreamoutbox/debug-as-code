@@ -39,6 +39,12 @@ pub trait Reporter {
     /// Records a stack trace dump (for example during failure diagnostics).
     fn on_stack_trace(&mut self, frames: &[String]);
 
+    /// Records a frame selection event (`select_frame`).
+    fn on_frame_select(&mut self, index: usize, file: &str, line: u32, function: &str);
+
+    /// Records the function arguments printed by `show_args()`.
+    fn on_args(&mut self, args: &[(String, String)]);
+
     /// Records the start of a synchronous `shell(...)` command.
     fn on_shell_start(&mut self, command: &str);
 

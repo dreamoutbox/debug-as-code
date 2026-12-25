@@ -66,6 +66,11 @@ fn emits_valid_ndjson_with_expected_tags_and_redacts_secrets() {
         "verify_user (src/main.rs:27)".to_owned(),
         "main (arg=top-secret)".to_owned(),
     ]);
+    reporter.on_frame_select(1, "src/top-secret.rs", 27, "verify_top-secret");
+    reporter.on_args(&[
+        ("level".to_owned(), "3".to_owned()),
+        ("arg_top-secret".to_owned(), "\"top-secret\"".to_owned()),
+    ]);
     reporter.on_shell_start("echo top-secret");
     reporter.on_shell_result("echo top-secret", 3, 45);
     reporter.emit_event(&ReportEvent::Action {
@@ -113,6 +118,14 @@ fn emits_valid_ndjson_with_expected_tags_and_redacts_secrets() {
             "frames": [
                 "verify_user (src/main.rs:27)",
                 "main (arg=****)",
+            ]
+        }),
+        json!({"event": "frame", "index": 1, "file": "src/****.rs", "line": 27, "function": "verify_****"}),
+        json!({
+            "event": "args",
+            "variables": [
+                {"name": "level", "value": "3"},
+                {"name": "arg_****", "value": "\"****\""},
             ]
         }),
         json!({"event": "shell", "command": "echo ****", "exit_code": 3, "duration_ms": 45}),

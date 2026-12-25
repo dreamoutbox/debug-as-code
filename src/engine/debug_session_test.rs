@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use crate::engine::DebugSession;
 use crate::engine::EngineError;
+use crate::engine::FrameInfo;
+use crate::engine::debug_session::format_indexed_stack_frame;
 use crate::engine::debug_session::paths_match;
 use crate::report::TextReporter;
 use crate::shell::ShellError;
@@ -96,4 +98,63 @@ fn run_shell_checks_exit_code_and_redacts_secrets() {
         }
         other => panic!("expected NonZeroExit, got {other:?}"),
     }
+}
+
+#[test]
+fn frame_and_inspection_methods_return_not_stopped_when_idle() {
+    let mut session = test_session();
+    assert!(matches!(
+        session.active_frame_id(),
+        Err(EngineError::NotStopped)
+    ));
+    assert!(matches!(session.stack(None), Err(EngineError::NotStopped)));
+    assert!(matches!(
+        session.show_stack(None),
+        Err(EngineError::NotStopped)
+    ));
+    assert!(matches!(
+        session.select_frame(0),
+        Err(EngineError::NotStopped)
+    ));
+    assert!(matches!(session.locals(), Err(EngineError::NotStopped)));
+    assert!(matches!(session.args(), Err(EngineError::NotStopped)));
+    assert!(matches!(session.show_args(), Err(EngineError::NotStopped)));
+}
+
+#[test]
+fn format_indexed_stack_frame_marks_active_frame_and_handles_missing_location() {
+    let active = FrameInfo {
+        index: 0,
+        frame_id: 100,
+        file: "src/main.rs".to_owned(),
+        line: 9,
+        column: 17,
+        function: "cli_simple::compute_score".to_owned(),
+    };
+    let caller = FrameInfo {
+        index: 1,
+        frame_id: 101,
+        file: "src/main.rs".to_owned(),
+        line: 27,
+        column: 17,
+        function: "cli_simple::verify_user".to_owned(),
+    };
+    let no_source = FrameInfo {
+        index: 2,
+        frame_id: 102,
+        file: String::new(),
+        line: 0,
+        column: 0,
+        function: "_start".to_owned(),
+    };
+
+    assert_eq!(
+        format_indexed_stack_frame(&active, true),
+        "* #0 cli_simple::compute_score (src/main.rs:9)"
+    );
+    assert_eq!(
+        format_indexed_stack_frame(&caller, false),
+        "  #1 cli_simple::verify_user (src/main.rs:27)"
+    );
+    assert_eq!(format_indexed_stack_frame(&no_source, false), "  #2 _start");
 }

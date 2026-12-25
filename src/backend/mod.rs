@@ -30,6 +30,7 @@ pub use error::BackendError;
 pub use factory::adapter_for;
 pub use gdb_adapter::GdbAdapter;
 pub use lldb_adapter::LldbAdapter;
+pub use lldb_adapter::parse_frame_variables;
 pub use lldb_adapter::parse_thread_info_return_value;
 pub use resolved_target::ResolvedTarget;
 pub use stop_outcome::StopOutcome;

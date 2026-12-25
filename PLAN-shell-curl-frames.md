@@ -113,15 +113,15 @@ frame-scoped locals/args inspection.
   - [ ] Add integration tests in `tests/curl_test.rs` (against an in-process local `TcpListener` HTTP echo server) verifying `method`, `headers`, `body_json`, `body_text`, multipart `files` (bare and `name=@path`), `auth` with `secret_env` redaction, mutual-exclusivity errors, and rejection of legacy list-arg `curl([...])`.
 - Done when: `./scripts/fixtures-build.sh && ./scripts/lint.sh && ./scripts/test.sh` pass with all migrated examples/tests and new structured `curl(...)` tests green.
 
-### Phase 6: Stack Frame Engine, Backend Hooks, and Reporting [STATUS: TODO]
+### Phase 6: Stack Frame Engine, Backend Hooks, and Reporting [STATUS: DONE]
 - Goal: Support fetching stack frames, selecting an active frame, and querying frame-scoped expressions, locals, and arguments in `DebugSession`, backends, and reporters.
 - Tasks:
-  - [ ] Probe `lldb-dap` 19.1.1 and `gdb -i dap` 15.1 on a multi-frame stop (`examples/cli_simple` stopped in `compute_score` called by `verify_user`) to verify caller-frame `scopes`/`variables`/`evaluate` and how LLDB isolates arguments from locals (e.g. `frame variable --no-locals` vs `Locals` scope); record verified findings for `docs/backend-notes.md`.
-  - [ ] Add `FrameInfo` (`index`, `frame_id`, `file`, `line`, `column`, `function`) in `src/engine/frame_info.rs` and re-export in `src/engine/mod.rs`.
-  - [ ] Add argument extraction hook on `BackendAdapter` (`src/backend/backend_adapter.rs`) and implement in `src/backend/gdb_adapter.rs` (via `"Arguments"` scope) and `src/backend/lldb_adapter.rs` (using the verified Phase 6 probe approach), plus unit tests in `lldb_adapter_test.rs` and `gdb_adapter_test.rs`.
-  - [ ] Track `selected_frame: Option<FrameInfo>` on `DebugSession` (`src/engine/debug_session.rs`), resetting it on every stop/step/resume/shutdown, and route `evaluate_expr` (`show`, `value`) and `show_locals` through `active_frame_id()`.
-  - [ ] Add `DebugSession` methods `stack(limit)`, `show_stack(limit)`, `select_frame(index)`, `locals()`, `args()`, and `show_args()`, plus `EngineError::InvalidFrameIndex { index, total }` in `src/engine/error.rs` (mapped to script exit code `1`).
-  - [ ] Extend `Reporter`, `ReportEvent`, `TextReporter`, and `JsonReporter` with `on_frame_select` (`+++ FRAME #<index> <file>:<line> <function>` / `{"event": "frame", ...}`) and `on_args` (`+++ ARGS:` / `{"event": "args", "variables": [...]}`), and add unit tests in `text_reporter_test.rs`, `json_reporter_test.rs`, and `debug_session_test.rs`.
+  - [x] Probe `lldb-dap` 19.1.1 and `gdb -i dap` 15.1 on a multi-frame stop (`examples/cli_simple` stopped in `compute_score` called by `verify_user`) to verify caller-frame `scopes`/`variables`/`evaluate` and how LLDB isolates arguments from locals (e.g. `frame variable --no-locals` vs `Locals` scope); record verified findings for `docs/backend-notes.md`.
+  - [x] Add `FrameInfo` (`index`, `frame_id`, `file`, `line`, `column`, `function`) in `src/engine/frame_info.rs` and re-export in `src/engine/mod.rs`.
+  - [x] Add argument extraction hook on `BackendAdapter` (`src/backend/backend_adapter.rs`) and implement in `src/backend/gdb_adapter.rs` (via `"Arguments"` scope) and `src/backend/lldb_adapter.rs` (using the verified Phase 6 probe approach), plus unit tests in `lldb_adapter_test.rs` and `gdb_adapter_test.rs`.
+  - [x] Track `selected_frame: Option<FrameInfo>` on `DebugSession` (`src/engine/debug_session.rs`), resetting it on every stop/step/resume/shutdown, and route `evaluate_expr` (`show`, `value`) and `show_locals` through `active_frame_id()`.
+  - [x] Add `DebugSession` methods `stack(limit)`, `show_stack(limit)`, `select_frame(index)`, `locals()`, `args()`, and `show_args()`, plus `EngineError::InvalidFrameIndex { index, total }` in `src/engine/error.rs` (mapped to script exit code `1`).
+  - [x] Extend `Reporter`, `ReportEvent`, `TextReporter`, and `JsonReporter` with `on_frame_select` (`+++ FRAME #<index> <file>:<line> <function>` / `{"event": "frame", ...}`) and `on_args` (`+++ ARGS:` / `{"event": "args", "variables": [...]}`), and add unit tests in `text_reporter_test.rs`, `json_reporter_test.rs`, and `debug_session_test.rs`.
 - Done when: `./scripts/lint.sh && ./scripts/test.sh` pass with all backend, engine, and reporter stack-frame unit tests green.
 
 ### Phase 7: Stack Frame Starlark Builtins and Live Dual-Backend Tests [STATUS: TODO]

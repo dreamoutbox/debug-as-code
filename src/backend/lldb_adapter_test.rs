@@ -6,7 +6,11 @@ use serde_json::json;
 use crate::backend::BackendAdapter;
 use crate::backend::LldbAdapter;
 use crate::backend::ResolvedTarget;
+use crate::backend::parse_frame_variables;
 use crate::backend::parse_thread_info_return_value;
+use crate::backend::termination_test::recv_json;
+use crate::backend::termination_test::send_json;
+use crate::backend::termination_test::spawn_fake_client;
 use crate::script::BackendKind;
 
 #[test]
@@ -169,4 +173,102 @@ fn lldb_adapter_reports_expected_metadata() {
     assert!(adapter.args().is_empty());
     assert!(adapter.adapter_env().is_empty());
     assert_eq!(adapter.local_scope_names(), &["Locals"]);
+}
+
+#[test]
+fn parses_frame_variables_with_summaries_and_multiline_blocks() {
+    let output = "\
+(lldb) frame variable --no-locals
+(cli_simple::user::User *) user = 0x00007fffffffb298 {id:42, name:\"alice\", roles:size=2}
+(alloc::string::String) token = \"secret-token\" {
+  [0] = 's'
+  [1] = 'e'
+}
+(core::option::Option<alloc::string::String>) note = Some(\"level-3\") {
+  0 = \"level-3\"
+}
+(demo::Pair) pair = {
+  left = 1
+  right = \"ok\"
+}
+(int) level = 3
+";
+    assert_eq!(
+        parse_frame_variables(output),
+        vec![
+            (
+                "user".to_owned(),
+                "0x00007fffffffb298 {id:42, name:\"alice\", roles:size=2}".to_owned()
+            ),
+            ("token".to_owned(), "\"secret-token\"".to_owned()),
+            ("note".to_owned(), "Some(\"level-3\")".to_owned()),
+            ("pair".to_owned(), "{left = 1, right = \"ok\"}".to_owned()),
+            ("level".to_owned(), "3".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn parses_empty_or_error_frame_variable_output() {
+    assert!(parse_frame_variables("(lldb) frame variable --no-locals\n").is_empty());
+    assert!(
+        parse_frame_variables("(lldb) frame variable --no-locals\nerror: no active frame\n")
+            .is_empty()
+    );
+}
+
+#[test]
+fn extract_frame_args_selects_frame_via_scopes_before_repl_eval() {
+    let (mut client, handle) = spawn_fake_client(|reader, writer| {
+        let scopes_req = recv_json(reader).expect("expected scopes request");
+        assert_eq!(scopes_req["command"], "scopes");
+        assert_eq!(scopes_req["arguments"]["frameId"], 524289);
+        send_json(
+            writer,
+            &json!({
+                "seq": 1,
+                "type": "response",
+                "request_seq": scopes_req["seq"],
+                "success": true,
+                "command": "scopes",
+                "body": { "scopes": [{ "name": "Locals", "variablesReference": 1 }] }
+            }),
+        );
+
+        let eval_req = recv_json(reader).expect("expected evaluate request");
+        assert_eq!(eval_req["command"], "evaluate");
+        assert_eq!(
+            eval_req["arguments"]["expression"],
+            "frame variable --no-locals"
+        );
+        assert_eq!(eval_req["arguments"]["frameId"], 524289);
+        assert_eq!(eval_req["arguments"]["context"], "repl");
+        send_json(
+            writer,
+            &json!({
+                "seq": 2,
+                "type": "response",
+                "request_seq": eval_req["seq"],
+                "success": true,
+                "command": "evaluate",
+                "body": {
+                    "result": "(lldb) frame variable --no-locals\n(alloc::string::String) token = \"secret\" {\n  [0] = 's'\n}\n(int) level = 3\n",
+                    "variablesReference": 0
+                }
+            }),
+        );
+    });
+
+    let adapter = LldbAdapter::with_lookup_script(None);
+    let args = adapter
+        .extract_frame_args(&mut client, 524289)
+        .expect("extract_frame_args should succeed");
+    assert_eq!(
+        args,
+        vec![
+            ("token".to_owned(), "\"secret\"".to_owned()),
+            ("level".to_owned(), "3".to_owned()),
+        ]
+    );
+    handle.join().expect("fake adapter thread panicked");
 }

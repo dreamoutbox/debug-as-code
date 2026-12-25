@@ -19,7 +19,7 @@ use crate::dap::DapOptions;
 use crate::dap::read_message;
 use crate::dap::write_message;
 
-struct ChannelReader {
+pub(super) struct ChannelReader {
     rx: Receiver<Vec<u8>>,
     buffer: Vec<u8>,
     pos: usize,
@@ -44,7 +44,7 @@ impl Read for ChannelReader {
     }
 }
 
-struct ChannelWriter {
+pub(super) struct ChannelWriter {
     tx: Sender<Vec<u8>>,
 }
 
@@ -61,7 +61,7 @@ impl Write for ChannelWriter {
     }
 }
 
-fn spawn_fake_client<F>(handler: F) -> (DapClient, thread::JoinHandle<()>)
+pub(super) fn spawn_fake_client<F>(handler: F) -> (DapClient, thread::JoinHandle<()>)
 where
     F: FnOnce(&mut BufReader<ChannelReader>, &mut ChannelWriter) + Send + 'static,
 {
@@ -92,12 +92,12 @@ where
     (client, handle)
 }
 
-fn send_json(writer: &mut ChannelWriter, value: &Value) {
+pub(super) fn send_json(writer: &mut ChannelWriter, value: &Value) {
     let encoded = serde_json::to_string(value).expect("serialize JSON");
     write_message(writer, &encoded).expect("write message");
 }
 
-fn recv_json(reader: &mut BufReader<ChannelReader>) -> Option<Value> {
+pub(super) fn recv_json(reader: &mut BufReader<ChannelReader>) -> Option<Value> {
     let raw = read_message(reader).expect("read message")?;
     Some(serde_json::from_str(&raw).expect("parse JSON"))
 }

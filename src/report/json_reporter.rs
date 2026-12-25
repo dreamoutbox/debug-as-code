@@ -77,13 +77,7 @@ impl Reporter for JsonReporter {
     }
 
     fn on_locals(&mut self, locals: &[(String, String)]) {
-        let variables = locals
-            .iter()
-            .map(|(name, value)| ReportVariable {
-                name: name.clone(),
-                value: value.clone(),
-            })
-            .collect();
+        let variables = to_report_variables(locals);
         self.emit_event(&ReportEvent::Locals { variables });
     }
 
@@ -130,6 +124,20 @@ impl Reporter for JsonReporter {
         });
     }
 
+    fn on_frame_select(&mut self, index: usize, file: &str, line: u32, function: &str) {
+        self.emit_event(&ReportEvent::Frame {
+            index,
+            file: file.to_owned(),
+            line,
+            function: function.to_owned(),
+        });
+    }
+
+    fn on_args(&mut self, args: &[(String, String)]) {
+        let variables = to_report_variables(args);
+        self.emit_event(&ReportEvent::Args { variables });
+    }
+
     fn on_shell_start(&mut self, _command: &str) {
         // Emit a single `shell` event upon completion to avoid duplicate NDJSON entries.
     }
@@ -141,4 +149,14 @@ impl Reporter for JsonReporter {
             duration_ms,
         });
     }
+}
+
+fn to_report_variables(entries: &[(String, String)]) -> Vec<ReportVariable> {
+    entries
+        .iter()
+        .map(|(name, value)| ReportVariable {
+            name: name.clone(),
+            value: value.clone(),
+        })
+        .collect()
 }

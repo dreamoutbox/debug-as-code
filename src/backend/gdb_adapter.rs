@@ -23,7 +23,8 @@ use crate::script::BreakLocation;
 
 const GDB_ADAPTER_COMMAND: &str = "gdb";
 const GDB_ADAPTER_ID: &str = "gdb";
-const GDB_LOCAL_SCOPES: &[&str] = &["Arguments", "Locals"];
+const GDB_ARGS_SCOPE: &str = "Arguments";
+const GDB_LOCAL_SCOPES: &[&str] = &[GDB_ARGS_SCOPE, "Locals"];
 const GDB_RETURN_LOCAL_NAME: &str = "(return)";
 
 /// DAP adapter implementation for GNU GDB (`gdb -i dap`).
@@ -158,6 +159,19 @@ impl BackendAdapter for GdbAdapter {
 
     fn local_scope_names(&self) -> &'static [&'static str] {
         GDB_LOCAL_SCOPES
+    }
+
+    fn extract_frame_args(
+        &self,
+        client: &mut DapClient,
+        frame_id: i64,
+    ) -> Result<Vec<(String, String)>, BackendError> {
+        let scopes = client.scopes(frame_id)?;
+        let Some(args_scope) = scopes.iter().find(|scope| scope.name == GDB_ARGS_SCOPE) else {
+            return Ok(Vec::new());
+        };
+        let vars = client.variables(args_scope.variables_reference)?;
+        Ok(variable_format::format_variable_pairs(client, &vars)?)
     }
 
     fn extract_return_value(

@@ -59,6 +59,11 @@ fn formats_all_events_and_redacts_secrets() {
         "verify_user (src/main.rs:27)".to_owned(),
         "main (token=top-secret)".to_owned(),
     ]);
+    reporter.on_frame_select(1, "src/top-secret.rs", 27, "verify_top-secret");
+    reporter.on_args(&[
+        ("level".to_owned(), "3".to_owned()),
+        ("token".to_owned(), "\"top-secret\"".to_owned()),
+    ]);
     reporter.on_shell_start("echo top-secret");
     reporter.on_shell_result("echo top-secret", 0, 12);
     reporter.on_target_stop(StopOutcome::Graceful);
@@ -88,6 +93,10 @@ token=****
 +++ STACK:
 +++   verify_user (src/main.rs:27)
 +++   main (token=****)
++++ FRAME #1 src/****.rs:27 verify_****
++++ ARGS:
++++   level = 3
++++   token = \"****\"
 +++ SHELL echo ****
 +++ SHELL exit=0 duration_ms=12
 +++ STOP_TARGET graceful
