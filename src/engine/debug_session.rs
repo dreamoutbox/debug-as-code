@@ -26,6 +26,7 @@ use crate::dap::StoppedEvent;
 use crate::dap::TrafficSinkFn;
 use crate::dap::Variable;
 use crate::engine::EngineError;
+use crate::engine::FrameInfo;
 use crate::engine::StopInfo;
 use crate::http;
 use crate::http::CurlHandle;
@@ -46,6 +47,7 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 const DEFAULT_STOP_TIMEOUT: Duration = Duration::from_secs(5);
 const INTERRUPT_POLL_INTERVAL: Duration = Duration::from_millis(50);
 const MAX_DIAGNOSTIC_FRAMES: u32 = 20;
+const DEFAULT_STACK_LIMIT: u32 = 20;
 
 /// Coordinates a live debugger session, DAP client, backend adapter, and reporter.
 pub struct DebugSession {
@@ -57,6 +59,7 @@ pub struct DebugSession {
     client: Option<DapClient>,
     adapter: Option<Box<dyn BackendAdapter>>,
     current_stop: Option<StopInfo>,
+    selected_frame: Option<FrameInfo>,
     last_return: Option<String>,
     curl_handles: Vec<CurlHandle>,
     interrupted: Arc<AtomicBool>,
@@ -75,6 +78,7 @@ impl fmt::Debug for DebugSession {
             .field("breakpoint_count", &self.breakpoints.len())
             .field("running", &self.client.is_some())
             .field("current_stop", &self.current_stop)
+            .field("selected_frame", &self.selected_frame)
             .field("curl_handle_count", &self.curl_handles.len())
             .field("verbose", &self.verbose)
             .finish()
@@ -105,6 +109,7 @@ impl DebugSession {
             client: None,
             adapter: None,
             current_stop: None,
+            selected_frame: None,
             last_return: None,
             curl_handles: Vec::new(),
             interrupted: Arc::new(AtomicBool::new(false)),
@@ -225,6 +230,7 @@ impl DebugSession {
         self.client = Some(client);
         self.adapter = Some(adapter);
         self.current_stop = None;
+        self.selected_frame = None;
         self.last_return = None;
         self.reporter.on_target_start(&program_label);
         Ok(())
@@ -248,6 +254,7 @@ impl DebugSession {
         };
 
         let stopped_thread_id = self.current_stop.take().map(|stop| stop.thread_id);
+        self.selected_frame = None;
         self.last_return = None;
         for handle in self.curl_handles.drain(..) {
             handle.kill();
@@ -279,8 +286,10 @@ impl DebugSession {
     ) -> Result<StopInfo, EngineError> {
         // If a previous step or wait left the debuggee stopped, continue so we wait for the next hit.
         if let Some(current) = self.current_stop.take() {
+            self.selected_frame = None;
             self.client_mut()?.continue_exec(current.thread_id)?;
         }
+        self.selected_frame = None;
 
         let total_timeout = timeout_override.unwrap_or(self.timeout);
         let deadline = Instant::now() + total_timeout;
@@ -314,6 +323,7 @@ impl DebugSession {
 
             if matches_stop(&stop, location, &self.script_dir) {
                 self.current_stop = Some(stop.clone());
+                self.selected_frame = None;
                 self.reporter.on_stop(&stop.file, stop.line, &stop.function);
                 return Ok(stop);
             }
@@ -341,11 +351,68 @@ impl DebugSession {
         self.evaluate_expr(expr)
     }
 
-    /// Collects and reports variables from the backend's local scopes for the current frame.
+    /// Returns up to `limit` stack frames (default 20) for the currently stopped thread.
+    pub fn stack(&mut self, limit: Option<u32>) -> Result<Vec<FrameInfo>, EngineError> {
+        let effective_limit = limit.unwrap_or(DEFAULT_STACK_LIMIT);
+        self.fetch_frames(effective_limit)
+    }
+
+    /// Fetches stack frames, marks the active frame, and reports them via the reporter.
+    pub fn show_stack(&mut self, limit: Option<u32>) -> Result<Vec<FrameInfo>, EngineError> {
+        let frames = self.stack(limit)?;
+        let active_index = self.active_frame_index();
+        let formatted: Vec<String> = frames
+            .iter()
+            .map(|frame| format_indexed_stack_frame(frame, frame.index == active_index))
+            .collect();
+        self.reporter.on_stack_trace(&formatted);
+        Ok(frames)
+    }
+
+    /// Selects stack frame `index` (0 = innermost) for subsequent inspection calls.
+    pub fn select_frame(&mut self, index: usize) -> Result<FrameInfo, EngineError> {
+        let requested = u32::try_from(index.saturating_add(1)).unwrap_or(u32::MAX);
+        let fetch_limit = requested.max(DEFAULT_STACK_LIMIT);
+        let frames = self.fetch_frames(fetch_limit)?;
+        let total = frames.len();
+        let Some(frame) = frames.into_iter().nth(index) else {
+            return Err(EngineError::InvalidFrameIndex { index, total });
+        };
+        self.reporter
+            .on_frame_select(frame.index, &frame.file, frame.line, &frame.function);
+        // Retain the selected frame on the session while returning a copy to the caller.
+        self.selected_frame = Some(frame.clone());
+        Ok(frame)
+    }
+
+    /// Collects variables from the backend's local scopes for the active frame.
+    pub fn locals(&mut self) -> Result<Vec<(String, String)>, EngineError> {
+        let frame_id = self.active_frame_id()?;
+        self.collect_locals(frame_id)
+    }
+
+    /// Collects and reports variables from the backend's local scopes for the active frame.
     pub fn show_locals(&mut self) -> Result<Vec<(String, String)>, EngineError> {
-        let frame_id = self.require_stop()?.frame_id;
-        let entries = self.collect_locals(frame_id)?;
+        let entries = self.locals()?;
         self.reporter.on_locals(&entries);
+        Ok(entries)
+    }
+
+    /// Collects function arguments for the active frame via the backend adapter.
+    pub fn args(&mut self) -> Result<Vec<(String, String)>, EngineError> {
+        let frame_id = self.active_frame_id()?;
+        let client = self.client.as_mut().ok_or(EngineError::SessionNotRunning)?;
+        let adapter = self
+            .adapter
+            .as_ref()
+            .ok_or(EngineError::SessionNotRunning)?;
+        Ok(adapter.extract_frame_args(client, frame_id)?)
+    }
+
+    /// Collects and reports function arguments for the active frame.
+    pub fn show_args(&mut self) -> Result<Vec<(String, String)>, EngineError> {
+        let entries = self.args()?;
+        self.reporter.on_args(&entries);
         Ok(entries)
     }
 
@@ -362,10 +429,12 @@ impl DebugSession {
             }
         }
         self.current_stop = None;
+        self.selected_frame = None;
 
         let stopped = self.wait_for_stopped_interruptible(timeout)?;
         let stop = self.fetch_stop_info(stopped.thread_id)?;
         self.current_stop = Some(stop.clone());
+        self.selected_frame = None;
         self.reporter
             .on_step(kind, &stop.file, stop.line, &stop.function);
         Ok(stop)
@@ -403,6 +472,7 @@ impl DebugSession {
         let thread_id = self.require_stop()?.thread_id;
         self.client_mut()?.continue_exec(thread_id)?;
         self.current_stop = None;
+        self.selected_frame = None;
         self.reporter.on_resume();
         Ok(())
     }
@@ -545,6 +615,7 @@ impl DebugSession {
         }
         self.adapter = None;
         self.current_stop = None;
+        self.selected_frame = None;
     }
 
     fn client_mut(&mut self) -> Result<&mut DapClient, EngineError> {
@@ -553,6 +624,32 @@ impl DebugSession {
 
     fn require_stop(&self) -> Result<&StopInfo, EngineError> {
         self.current_stop.as_ref().ok_or(EngineError::NotStopped)
+    }
+
+    pub(crate) fn active_frame_id(&self) -> Result<i64, EngineError> {
+        if let Some(frame) = self.selected_frame.as_ref() {
+            return Ok(frame.frame_id);
+        }
+        if let Some(stop) = self.current_stop.as_ref() {
+            return Ok(stop.frame_id);
+        }
+        Err(EngineError::NotStopped)
+    }
+
+    fn active_frame_index(&self) -> usize {
+        self.selected_frame.as_ref().map_or(0, |frame| frame.index)
+    }
+
+    fn fetch_frames(&mut self, limit: u32) -> Result<Vec<FrameInfo>, EngineError> {
+        let thread_id = self.require_stop()?.thread_id;
+        let frames = self
+            .client_mut()?
+            .stack_trace(thread_id, Some(0), Some(limit))?;
+        Ok(frames
+            .into_iter()
+            .enumerate()
+            .map(|(index, frame)| stack_frame_to_info(index, frame))
+            .collect())
     }
 
     fn fetch_stop_info(&mut self, stopped_thread_id: Option<i64>) -> Result<StopInfo, EngineError> {
@@ -587,7 +684,7 @@ impl DebugSession {
     }
 
     fn evaluate_expr(&mut self, expr: &str) -> Result<String, EngineError> {
-        let frame_id = self.require_stop()?.frame_id;
+        let frame_id = self.active_frame_id()?;
         let client = self.client_mut()?;
         let result = client.evaluate(expr, Some(frame_id), "watch")?;
 
@@ -642,14 +739,8 @@ impl DebugSession {
 
     fn collect_locals(&mut self, frame_id: i64) -> Result<Vec<(String, String)>, EngineError> {
         let locals = self.fetch_local_variables(frame_id)?;
-        let mut entries = Vec::with_capacity(locals.len());
-
         let client = self.client.as_mut().ok_or(EngineError::SessionNotRunning)?;
-        for variable in &locals {
-            let formatted = variable_format::format_variable_value(client, variable, 0)?;
-            entries.push((variable.name.clone(), formatted));
-        }
-        Ok(entries)
+        Ok(variable_format::format_variable_pairs(client, &locals)?)
     }
 
     fn fetch_local_variables(&mut self, frame_id: i64) -> Result<Vec<Variable>, EngineError> {
@@ -709,6 +800,33 @@ fn matches_stop(stop: &StopInfo, location: Option<&BreakLocation>, script_dir: &
             stop.function == *name || stop.function.ends_with(&format!("::{name}"))
         }
     }
+}
+
+fn stack_frame_to_info(index: usize, frame: StackFrame) -> FrameInfo {
+    let file = frame
+        .source
+        .and_then(|source| source.path.or(source.name))
+        .unwrap_or_default();
+    FrameInfo {
+        index,
+        frame_id: frame.id,
+        file,
+        line: frame.line,
+        column: frame.column,
+        function: frame.name,
+    }
+}
+
+pub(crate) fn format_indexed_stack_frame(frame: &FrameInfo, is_active: bool) -> String {
+    let marker = if is_active { "*" } else { " " };
+    let location = if frame.file.is_empty() {
+        String::new()
+    } else if frame.line > 0 {
+        format!(" ({}:{})", frame.file, frame.line)
+    } else {
+        format!(" ({})", frame.file)
+    };
+    format!("{marker} #{} {}{location}", frame.index, frame.function)
 }
 
 fn format_stack_frame(frame: &StackFrame) -> String {

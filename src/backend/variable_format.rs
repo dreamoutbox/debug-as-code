@@ -42,3 +42,16 @@ pub(crate) fn format_children(
     }
     Ok(format!("{{{}}}", parts.join(", ")))
 }
+
+/// Formats a slice of DAP [`Variable`] entries as `(name, formatted_value)` pairs.
+pub(crate) fn format_variable_pairs(
+    client: &mut DapClient,
+    variables: &[Variable],
+) -> Result<Vec<(String, String)>, DapError> {
+    let mut entries = Vec::with_capacity(variables.len());
+    for variable in variables {
+        let formatted = format_variable_value(client, variable, 0)?;
+        entries.push((variable.name.clone(), formatted));
+    }
+    Ok(entries)
+}

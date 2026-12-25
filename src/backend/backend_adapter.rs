@@ -40,6 +40,13 @@ pub trait BackendAdapter {
     /// Returns scope names that hold local variables and arguments for this adapter.
     fn local_scope_names(&self) -> &'static [&'static str];
 
+    /// Extracts function arguments for `frame_id` as `(name, formatted_value)` pairs.
+    fn extract_frame_args(
+        &self,
+        client: &mut DapClient,
+        frame_id: i64,
+    ) -> Result<Vec<(String, String)>, BackendError>;
+
     /// Extracts the return value immediately after a `stepOut` stop, if available.
     fn extract_return_value(
         &self,

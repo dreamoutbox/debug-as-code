@@ -104,6 +104,17 @@ impl Reporter for TextReporter {
         }
     }
 
+    fn on_frame_select(&mut self, index: usize, file: &str, line: u32, function: &str) {
+        self.emit_log(&format!("FRAME #{index} {file}:{line} {function}"));
+    }
+
+    fn on_args(&mut self, args: &[(String, String)]) {
+        self.emit_log("ARGS:");
+        for (name, value) in args {
+            self.emit_log(&format!("  {name} = {value}"));
+        }
+    }
+
     fn on_shell_start(&mut self, command: &str) {
         self.emit_log(&format!("SHELL {command}"));
     }

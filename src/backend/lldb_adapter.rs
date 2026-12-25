@@ -117,6 +117,18 @@ impl BackendAdapter for LldbAdapter {
         LLDB_LOCAL_SCOPES
     }
 
+    fn extract_frame_args(
+        &self,
+        client: &mut DapClient,
+        frame_id: i64,
+    ) -> Result<Vec<(String, String)>, BackendError> {
+        // lldb-dap 19.1.1 ignores `frameId` in `evaluate(..., context: "repl")`;
+        // calling `scopes(frame_id)` first updates LLDB's internally selected frame.
+        let _scopes = client.scopes(frame_id)?;
+        let eval = client.evaluate("frame variable --no-locals", Some(frame_id), "repl")?;
+        Ok(parse_frame_variables(&eval.result))
+    }
+
     fn extract_return_value(
         &self,
         client: &mut DapClient,
@@ -193,15 +205,70 @@ pub fn parse_thread_info_return_value(output: &str) -> Option<String> {
             Some((_, value_part)) if !value_part.trim().is_empty() => value_part.trim(),
             _ => rest,
         };
-        if value == "{" {
-            return Some(collapse_multiline_block(&lines[idx + 1..]));
-        }
-        if let Some(summary) = strip_unbalanced_block_opener(value) {
-            return Some(summary.to_owned());
-        }
-        return Some(value.to_owned());
+        return Some(parse_lldb_value(value, &lines[idx + 1..]));
     }
     None
+}
+
+/// Parses top-level variable entries from `lldb-dap`'s `frame variable` REPL output.
+///
+/// Reuses summary-brace stripping and multi-line block collapsing so strings, `Option`,
+/// `Vec`, and structs format consistently with [`parse_thread_info_return_value`].
+///
+/// ```
+/// use dbac::backend::parse_frame_variables;
+///
+/// let output = "(lldb) frame variable --no-locals\n(int) base = 15\n(alloc::string::String) token = \"abc\" {\n  [0] = 'a'\n}\n";
+/// assert_eq!(
+///     parse_frame_variables(output),
+///     vec![("base".to_owned(), "15".to_owned()), ("token".to_owned(), "\"abc\"".to_owned())]
+/// );
+/// ```
+#[must_use]
+pub fn parse_frame_variables(output: &str) -> Vec<(String, String)> {
+    let lines: Vec<&str> = output.lines().collect();
+    let mut vars = Vec::new();
+    for (idx, line) in lines.iter().enumerate() {
+        if line.is_empty() || line.starts_with(char::is_whitespace) {
+            continue;
+        }
+        let Some((lhs, rhs)) = line.split_once(" = ") else {
+            continue;
+        };
+        let Some(name) = extract_variable_name(lhs) else {
+            continue;
+        };
+        let value = rhs.trim();
+        if value.is_empty() {
+            continue;
+        }
+        vars.push((name.to_owned(), parse_lldb_value(value, &lines[idx + 1..])));
+    }
+    vars
+}
+
+fn extract_variable_name(lhs: &str) -> Option<&str> {
+    let trimmed = lhs.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let name = trimmed
+        .rsplit_once(char::is_whitespace)
+        .map_or(trimmed, |(_, part)| part);
+    if name.is_empty() || name.starts_with('(') || name.ends_with(')') {
+        return None;
+    }
+    Some(name)
+}
+
+fn parse_lldb_value(value: &str, following: &[&str]) -> String {
+    if value == "{" {
+        return collapse_multiline_block(following);
+    }
+    if let Some(summary) = strip_unbalanced_block_opener(value) {
+        return summary.to_owned();
+    }
+    value.to_owned()
 }
 
 fn strip_unbalanced_block_opener(value: &str) -> Option<&str> {

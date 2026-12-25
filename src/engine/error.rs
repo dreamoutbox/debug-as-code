@@ -55,6 +55,10 @@ pub enum EngineError {
     #[error("debugger returned no stack frames for thread {thread_id}")]
     NoStackFrame { thread_id: i64 },
 
+    /// Requested stack frame index is outside the available stack depth.
+    #[error("frame index {index} out of range (stack has {total} frames)")]
+    InvalidFrameIndex { index: usize, total: usize },
+
     /// Timed out waiting for a specific breakpoint location.
     #[error("timed out waiting for breakpoint '{location}' after {timeout:?}")]
     BreakpointTimeout { location: String, timeout: Duration },
