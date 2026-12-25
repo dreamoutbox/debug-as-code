@@ -66,8 +66,14 @@ fn lldb_runs_simple_debug_script_end_to_end() {
         "expected verify_user AuthResult return value in stdout:\n{stdout}"
     );
     assert!(
-        stdout.contains("RESUME"),
-        "expected RESUME line in stdout:\n{stdout}"
+        stdout.contains("+++ RESUME"),
+        "expected +++ RESUME line in stdout:\n{stdout}"
+    );
+    assert!(
+        stdout
+            .lines()
+            .any(|line| line.starts_with("compute_score returned: 35")),
+        "expected unprefixed script print() line in stdout:\n{stdout}"
     );
 }
 

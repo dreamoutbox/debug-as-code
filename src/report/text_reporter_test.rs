@@ -69,26 +69,26 @@ fn formats_all_events_and_redacts_secrets() {
         "secret leaked in reporter output:\n{output}"
     );
     let expected = "\
-START ./bin/****
-STOP src/main.rs:22 verify_user
-token = \"****\"
-LOCALS:
-  level = 3
-  token = \"****\"
-STEP over -> src/main.rs:23 verify_user
-STEP into -> src/main.rs:8 compute_score
-STEP out -> src/main.rs:27 verify_user
-RETURN 35
-RESUME
++++ START ./bin/****
++++ STOP src/main.rs:22 verify_user
++++ token = \"****\"
++++ LOCALS:
++++   level = 3
++++   token = \"****\"
++++ STEP over -> src/main.rs:23 verify_user
++++ STEP into -> src/main.rs:8 compute_score
++++ STEP out -> src/main.rs:27 verify_user
++++ RETURN 35
++++ RESUME
 token=****
-connected
-ERROR bad ****
-STACK:
-  verify_user (src/main.rs:27)
-  main (token=****)
-STOP_TARGET graceful
-STOP_TARGET killed
-STOP_TARGET killed (timeout)
++++ connected
++++ ERROR bad ****
++++ STACK:
++++   verify_user (src/main.rs:27)
++++   main (token=****)
++++ STOP_TARGET graceful
++++ STOP_TARGET killed
++++ STOP_TARGET killed (timeout)
 ";
     assert_eq!(output, expected);
 }

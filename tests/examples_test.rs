@@ -116,8 +116,14 @@ fn example_cli_simple_runs_end_to_end() {
         "expected AuthResult reason string in stdout:\n{stdout}"
     );
     assert!(
-        stdout.contains("RESUME"),
-        "expected RESUME event in stdout:\n{stdout}"
+        stdout.contains("+++ RESUME"),
+        "expected +++ RESUME event in stdout:\n{stdout}"
+    );
+    assert!(
+        stdout
+            .lines()
+            .any(|line| line.starts_with("compute_score returned: 35")),
+        "script print() output should not be prefixed with +++:\n{stdout}"
     );
 }
 
@@ -190,7 +196,7 @@ fn example_web_restart_runs_end_to_end() {
         output.status
     );
     assert!(
-        stdout.contains("STOP_TARGET graceful") && stdout.contains("STOP_TARGET killed"),
+        stdout.contains("+++ STOP_TARGET graceful") && stdout.contains("+++ STOP_TARGET killed"),
         "expected graceful and killed target stop events in stdout:\n{stdout}"
     );
     assert!(
@@ -221,8 +227,8 @@ fn example_start_stop_runs_on_lldb_and_gdb() {
             output.status
         );
         assert!(
-            stdout.contains("STOP_TARGET graceful")
-                && stdout.contains("STOP_TARGET killed")
+            stdout.contains("+++ STOP_TARGET graceful")
+                && stdout.contains("+++ STOP_TARGET killed")
                 && stdout.contains("start_stop example finished"),
             "{start_stop_script} ({backend}) unexpected stdout:\n{stdout}"
         );
@@ -240,8 +246,8 @@ fn example_start_stop_runs_on_lldb_and_gdb() {
             kill_output.status
         );
         assert!(
-            kill_stdout.contains("STOP_TARGET killed"),
-            "{kill_script} ({backend}) expected STOP_TARGET killed in stdout:\n{kill_stdout}"
+            kill_stdout.contains("+++ STOP_TARGET killed"),
+            "{kill_script} ({backend}) expected +++ STOP_TARGET killed in stdout:\n{kill_stdout}"
         );
     }
 }
@@ -319,12 +325,26 @@ fn example_rust_string_runs_on_lldb_and_gdb() {
             output.status
         );
         assert!(
-            stdout.contains("RETURN \"Hello, abc!\""),
-            "{script} ({backend}) expected RETURN \"Hello, abc!\" in stdout:\n{stdout}"
+            stdout.contains("+++ START "),
+            "{script} ({backend}) expected +++ START in stdout:\n{stdout}"
         );
         assert!(
-            stdout.contains("my_string_fn out: \"Hello, abc!\""),
-            "{script} ({backend}) expected 'my_string_fn out: \"Hello, abc!\"' in stdout:\n{stdout}"
+            stdout.contains("+++ STOP "),
+            "{script} ({backend}) expected +++ STOP in stdout:\n{stdout}"
+        );
+        assert!(
+            stdout.contains("+++ RETURN \"Hello, abc!\""),
+            "{script} ({backend}) expected +++ RETURN \"Hello, abc!\" in stdout:\n{stdout}"
+        );
+        assert!(
+            stdout
+                .lines()
+                .any(|line| line == "my_string_fn out: \"Hello, abc!\""),
+            "{script} ({backend}) expected unprefixed 'my_string_fn out: \"Hello, abc!\"' in stdout:\n{stdout}"
+        );
+        assert!(
+            stdout.contains("+++ RESUME") && stdout.contains("+++ STOP_TARGET graceful"),
+            "{script} ({backend}) expected +++ RESUME and +++ STOP_TARGET graceful in stdout:\n{stdout}"
         );
         assert!(
             !stdout.contains("\"Hello, abc!\" {"),

@@ -129,7 +129,8 @@ stop(kill = True)
             "backend {backend}: expected both runs in stdout:\n{stdout}"
         );
         assert!(
-            stdout.contains("STOP_TARGET graceful") && stdout.contains("STOP_TARGET killed"),
+            stdout.contains("+++ STOP_TARGET graceful")
+                && stdout.contains("+++ STOP_TARGET killed"),
             "backend {backend}: expected graceful and killed stop lines in stdout:\n{stdout}"
         );
         assert!(
@@ -171,8 +172,8 @@ stop(kill = True)
             output.status
         );
         assert!(
-            stdout.contains("STOP_TARGET killed"),
-            "backend {backend}: expected STOP_TARGET killed in stdout:\n{stdout}"
+            stdout.contains("+++ STOP_TARGET killed"),
+            "backend {backend}: expected +++ STOP_TARGET killed in stdout:\n{stdout}"
         );
     }
 }
@@ -221,7 +222,8 @@ stop(kill = True)
             "backend {backend}: expected both breakpoint hits in stdout:\n{stdout}"
         );
         assert!(
-            stdout.contains("STOP_TARGET graceful") && stdout.contains("STOP_TARGET killed"),
+            stdout.contains("+++ STOP_TARGET graceful")
+                && stdout.contains("+++ STOP_TARGET killed"),
             "backend {backend}: expected graceful and killed stop markers in stdout:\n{stdout}"
         );
     }

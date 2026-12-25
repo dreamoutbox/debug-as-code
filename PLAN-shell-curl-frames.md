@@ -60,13 +60,13 @@ frame-scoped locals/args inspection.
   - [x] Add `examples/rust_string` to `scripts/fixtures-build.sh` and add `--check` plus live `--backend lldb` and `--backend gdb` regression tests in `tests/examples_test.rs` asserting `"Hello, abc!"` with no trailing `{`.
 - Done when: `./scripts/fixtures-build.sh && ./scripts/lint.sh && ./scripts/test.sh` pass, and `./examples/rust_string/debug.sh` and `./examples/rust_string/debug.sh --backend gdb` both print `RETURN "Hello, abc!"` and `my_string_fn out: "Hello, abc!"` without `{`.
 
-### Phase 2: Prefix `dbac` Text Log Lines with `+++ ` [STATUS: TODO]
+### Phase 2: Prefix `dbac` Text Log Lines with `+++ ` [STATUS: DONE]
 - Goal: Prefix all `dbac` engine lines in `TextReporter` with `+++ ` while leaving script `print()` lines unprefixed and `--format json` / `--check` unchanged.
 - Tasks:
-  - [ ] In `src/report/text_reporter.rs`, add `const LOG_PREFIX: &str = "+++ ";` and an internal `emit_log(&mut self, line: &str)` helper that applies secret redaction and prefixes `+++ `, keeping raw `emit` for `on_print`.
-  - [ ] Route all engine `Reporter` methods on `TextReporter` (`on_target_start`, `on_target_stop`, `on_stop`, `on_show`, `on_locals`, `on_step`, `on_return_value`, `on_resume`, `on_info`, `on_error`, `on_stack_trace`, including indented child lines) through `emit_log`, leaving `on_print` unprefixed.
-  - [ ] Update `src/report/text_reporter_test.rs` to assert `+++ ` on every engine event line and no prefix on `on_print`, and verify `src/report/json_reporter_test.rs` remains unchanged.
-  - [ ] Update or add assertions in `tests/examples_test.rs`, `tests/lldb_test.rs`, `tests/gdb_test.rs`, `tests/lifecycle_test.rs`, and `tests/robustness_test.rs` confirming `+++ `-prefixed engine lines alongside unprefixed script `print()` output.
+  - [x] In `src/report/text_reporter.rs`, add `const LOG_PREFIX: &str = "+++ ";` and an internal `emit_log(&mut self, line: &str)` helper that applies secret redaction and prefixes `+++ `, keeping raw `emit` for `on_print`.
+  - [x] Route all engine `Reporter` methods on `TextReporter` (`on_target_start`, `on_target_stop`, `on_stop`, `on_show`, `on_locals`, `on_step`, `on_return_value`, `on_resume`, `on_info`, `on_error`, `on_stack_trace`, including indented child lines) through `emit_log`, leaving `on_print` unprefixed.
+  - [x] Update `src/report/text_reporter_test.rs` to assert `+++ ` on every engine event line and no prefix on `on_print`, and verify `src/report/json_reporter_test.rs` remains unchanged.
+  - [x] Update or add assertions in `tests/examples_test.rs`, `tests/lldb_test.rs`, `tests/gdb_test.rs`, `tests/lifecycle_test.rs`, and `tests/robustness_test.rs` confirming `+++ `-prefixed engine lines alongside unprefixed script `print()` output.
 - Done when: `./scripts/lint.sh && ./scripts/test.sh` pass, and running `./examples/rust_string/debug.sh` outputs `+++ START`, `+++ STOP`, `+++ STEP out ->`, `+++ RETURN`, unprefixed `my_string_fn out: ...`, `+++ RESUME`, and `+++ STOP_TARGET graceful`.
 
 ### Phase 3: Shell Command Runner, Engine Wiring, and Reporting [STATUS: TODO]

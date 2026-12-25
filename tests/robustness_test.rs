@@ -189,12 +189,12 @@ expect(False, "boom")
         "stderr should include 'boom' and script line 5, got:\n{stderr}"
     );
     assert!(
-        stdout.contains("STACK:") && stdout.contains("verify_user"),
-        "expected stack trace dump in stdout:\n{stdout}"
+        stdout.contains("+++ STACK:") && stdout.contains("verify_user"),
+        "expected +++ STACK: trace dump in stdout:\n{stdout}"
     );
     assert!(
-        stdout.contains("LOCALS:") && stdout.contains("token"),
-        "expected locals dump in stdout:\n{stdout}"
+        stdout.contains("+++ LOCALS:") && stdout.contains("token"),
+        "expected +++ LOCALS: dump in stdout:\n{stdout}"
     );
 }
 
