@@ -52,12 +52,12 @@ frame-scoped locals/args inspection.
 
 ---
 
-### Phase 1: Fix Extra ` {` in LLDB String Return Values [STATUS: TODO]
+### Phase 1: Fix Extra ` {` in LLDB String Return Values [STATUS: DONE]
 - Goal: Parse LLDB `thread info` summary+child blocks cleanly so `step_out()` returns `"Hello, abc!"` without a trailing ` {`, and lock it in with unit and dual-backend integration tests.
 - Tasks:
-  - [ ] Update `parse_thread_info_return_value` in `src/backend/lldb_adapter.rs` to strip an unbalanced trailing ` {` when preceded by a non-empty summary (e.g. `"Hello, abc!" {`, `Some("x") {`, `size=3 {`), collapse brace-only multi-line struct dumps (`$0 = {\n  a = 1\n}`) into a single line, and preserve existing single-line values (`35`, `{label:"score:42", total:42}`).
-  - [ ] Add unit tests in `src/backend/lldb_adapter_test.rs` covering `alloc::string::String` summary + child block, `Option`/`Vec` summary + child block, multi-line struct without summary, and single-line scalar/struct values.
-  - [ ] Add `examples/rust_string` to `scripts/fixtures-build.sh` and add `--check` plus live `--backend lldb` and `--backend gdb` regression tests in `tests/examples_test.rs` asserting `"Hello, abc!"` with no trailing `{`.
+  - [x] Update `parse_thread_info_return_value` in `src/backend/lldb_adapter.rs` to strip an unbalanced trailing ` {` when preceded by a non-empty summary (e.g. `"Hello, abc!" {`, `Some("x") {`, `size=3 {`), collapse brace-only multi-line struct dumps (`$0 = {\n  a = 1\n}`) into a single line, and preserve existing single-line values (`35`, `{label:"score:42", total:42}`).
+  - [x] Add unit tests in `src/backend/lldb_adapter_test.rs` covering `alloc::string::String` summary + child block, `Option`/`Vec` summary + child block, multi-line struct without summary, and single-line scalar/struct values.
+  - [x] Add `examples/rust_string` to `scripts/fixtures-build.sh` and add `--check` plus live `--backend lldb` and `--backend gdb` regression tests in `tests/examples_test.rs` asserting `"Hello, abc!"` with no trailing `{`.
 - Done when: `./scripts/fixtures-build.sh && ./scripts/lint.sh && ./scripts/test.sh` pass, and `./examples/rust_string/debug.sh` and `./examples/rust_string/debug.sh --backend gdb` both print `RETURN "Hello, abc!"` and `my_string_fn out: "Hello, abc!"` without `{`.
 
 ### Phase 2: Prefix `dbac` Text Log Lines with `+++ ` [STATUS: TODO]

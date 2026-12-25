@@ -36,6 +36,71 @@ Return value: (simple::auth_result::AuthResult) $0 = {allowed:true, reason:\"hel
 }
 
 #[test]
+fn parses_string_summary_with_child_block() {
+    let output = "\
+(lldb) thread info
+thread #1: tid = 112, 0x0000555555569fef rust_string`rust_string::main at main.rs:6:25, stop reason = step out
+Return value: (alloc::string::String) $0 = \"Hello, abc!\" {
+  vec = size=11 {
+    buf = {inner:{ptr:{pointer:\"Hello, abc!\"}, cap:{0:16}, alloc:{}}, _marker:{}}
+    len = 11
+  }
+}
+";
+    assert_eq!(
+        parse_thread_info_return_value(output),
+        Some("\"Hello, abc!\"".to_owned())
+    );
+}
+
+#[test]
+fn parses_option_and_vec_summaries_with_child_blocks() {
+    let option_output = "\
+Return value: (core::option::Option<alloc::string::String>) $0 = Some(\"x\") {
+  0 = \"x\"
+}
+";
+    assert_eq!(
+        parse_thread_info_return_value(option_output),
+        Some("Some(\"x\")".to_owned())
+    );
+
+    let vec_output = "\
+Return value: (alloc::vec::Vec<i32>) $0 = size=3 {
+  [0] = 1
+  [1] = 2
+  [2] = 3
+}
+";
+    assert_eq!(
+        parse_thread_info_return_value(vec_output),
+        Some("size=3".to_owned())
+    );
+
+    let quoted_brace_output =
+        "Return value: (alloc::string::String) $0 = \"hello { world\" {\n  len = 13\n}\n";
+    assert_eq!(
+        parse_thread_info_return_value(quoted_brace_output),
+        Some("\"hello { world\"".to_owned())
+    );
+}
+
+#[test]
+fn collapses_multiline_struct_without_summary() {
+    let output = "\
+thread #1: tid = 114, stop reason = step out
+Return value: (demo::Pair) $0 = {
+  left = 1
+  right = \"ok\"
+}
+";
+    assert_eq!(
+        parse_thread_info_return_value(output),
+        Some("{left = 1, right = \"ok\"}".to_owned())
+    );
+}
+
+#[test]
 fn returns_none_when_thread_info_has_no_return_value() {
     let output = "thread #1: tid = 104, stop reason = breakpoint 1.1\n";
     assert_eq!(parse_thread_info_return_value(output), None);

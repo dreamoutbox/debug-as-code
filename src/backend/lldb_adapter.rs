@@ -167,7 +167,9 @@ impl BackendAdapter for LldbAdapter {
 ///
 /// Extracts the formatted value after ` = ` when present (so `(int) $0 = 35` becomes `"35"`
 /// and structs preserve all pretty-printed fields), falling back to the remainder after
-/// `Return value:`.
+/// `Return value:`. For multi-line summary-plus-child blocks (such as `alloc::string::String`
+/// formatted as `"Hello, abc!" { ... }`), strips the trailing child-block opener `{`.
+/// For brace-only multi-line struct dumps (`$0 = {\n  a = 1\n}`), collapses fields onto one line.
 ///
 /// ```
 /// use dbac::backend::parse_thread_info_return_value;
@@ -177,7 +179,8 @@ impl BackendAdapter for LldbAdapter {
 /// ```
 #[must_use]
 pub fn parse_thread_info_return_value(output: &str) -> Option<String> {
-    for line in output.lines() {
+    let lines: Vec<&str> = output.lines().collect();
+    for (idx, line) in lines.iter().enumerate() {
         let trimmed = line.trim();
         let Some(rest) = trimmed.strip_prefix(RETURN_VALUE_PREFIX) else {
             continue;
@@ -186,13 +189,80 @@ pub fn parse_thread_info_return_value(output: &str) -> Option<String> {
         if rest.is_empty() {
             return None;
         }
-        if let Some((_, value_part)) = rest.split_once(" = ") {
-            let value = value_part.trim();
-            if !value.is_empty() {
-                return Some(value.to_owned());
-            }
+        let value = match rest.split_once(" = ") {
+            Some((_, value_part)) if !value_part.trim().is_empty() => value_part.trim(),
+            _ => rest,
+        };
+        if value == "{" {
+            return Some(collapse_multiline_block(&lines[idx + 1..]));
         }
-        return Some(rest.to_owned());
+        if let Some(summary) = strip_unbalanced_block_opener(value) {
+            return Some(summary.to_owned());
+        }
+        return Some(value.to_owned());
     }
     None
+}
+
+fn strip_unbalanced_block_opener(value: &str) -> Option<&str> {
+    let prefix = value.strip_suffix('{')?;
+    let (open, close) = count_unquoted_braces(value);
+    if open > close {
+        let cleaned = prefix.trim_end();
+        if !cleaned.is_empty() {
+            return Some(cleaned);
+        }
+    }
+    None
+}
+
+fn collapse_multiline_block(following: &[&str]) -> String {
+    let mut depth: usize = 1;
+    let mut fields = Vec::new();
+    for line in following {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let (open, close) = count_unquoted_braces(trimmed);
+        let next_depth = depth + open;
+        if close >= next_depth {
+            break;
+        }
+        depth = next_depth - close;
+        fields.push(trimmed);
+    }
+    if fields.is_empty() {
+        "{}".to_owned()
+    } else {
+        format!("{{{}}}", fields.join(", "))
+    }
+}
+
+fn count_unquoted_braces(text: &str) -> (usize, usize) {
+    let mut open = 0usize;
+    let mut close = 0usize;
+    let mut in_quotes = false;
+    let mut escaped = false;
+    for ch in text.chars() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if in_quotes {
+            match ch {
+                '\\' => escaped = true,
+                '"' => in_quotes = false,
+                _ => {}
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_quotes = true,
+            '{' => open += 1,
+            '}' => close += 1,
+            _ => {}
+        }
+    }
+    (open, close)
 }

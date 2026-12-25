@@ -61,6 +61,7 @@ fn examples_pass_check_mode() {
         "examples/cli_simple/dbacs/cli_simple.dbac",
         "examples/return_value/dbacs/primitive_return.dbac",
         "examples/return_value/dbacs/struct_return.dbac",
+        "examples/rust_string/dbacs/string.dbac",
         "examples/start_stop/dbacs/start_stop.dbac",
         "examples/start_stop/dbacs/stop_kill.dbac",
         "examples/web_server/dbacs/web_login.dbac",
@@ -295,6 +296,39 @@ fn example_return_value_struct_runs_on_lldb_and_gdb() {
         assert!(
             stdout.contains("score:42") && stdout.contains("42"),
             "{script} ({backend}) expected Summary fields (score:42, 42) in stdout:\n{stdout}"
+        );
+    }
+}
+
+#[test]
+fn example_rust_string_runs_on_lldb_and_gdb() {
+    ensure_fixture_built("rust_string");
+    let script = "examples/rust_string/dbacs/string.dbac";
+
+    for backend in ["lldb", "gdb"] {
+        let output = dbac_cmd()
+            .args(["--backend", backend, script])
+            .output()
+            .expect("failed to execute rust_string example");
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success(),
+            "{script} ({backend}) exited with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
+            output.status
+        );
+        assert!(
+            stdout.contains("RETURN \"Hello, abc!\""),
+            "{script} ({backend}) expected RETURN \"Hello, abc!\" in stdout:\n{stdout}"
+        );
+        assert!(
+            stdout.contains("my_string_fn out: \"Hello, abc!\""),
+            "{script} ({backend}) expected 'my_string_fn out: \"Hello, abc!\"' in stdout:\n{stdout}"
+        );
+        assert!(
+            !stdout.contains("\"Hello, abc!\" {"),
+            "{script} ({backend}) unexpected trailing '{{' in stdout:\n{stdout}"
         );
     }
 }
