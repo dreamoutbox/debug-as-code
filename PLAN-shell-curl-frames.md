@@ -69,19 +69,19 @@ frame-scoped locals/args inspection.
   - [x] Update or add assertions in `tests/examples_test.rs`, `tests/lldb_test.rs`, `tests/gdb_test.rs`, `tests/lifecycle_test.rs`, and `tests/robustness_test.rs` confirming `+++ `-prefixed engine lines alongside unprefixed script `print()` output.
 - Done when: `./scripts/lint.sh && ./scripts/test.sh` pass, and running `./examples/rust_string/debug.sh` outputs `+++ START`, `+++ STOP`, `+++ STEP out ->`, `+++ RETURN`, unprefixed `my_string_fn out: ...`, `+++ RESUME`, and `+++ STOP_TARGET graceful`.
 
-### Phase 3: Shell Command Runner, Engine Wiring, and Reporting [STATUS: TODO]
+### Phase 3: Shell Command Runner, Engine Wiring, and Reporting [STATUS: DONE]
 - Goal: Build an interruptible, timeout-bounded, secret-safe shell execution module (`src/shell/`) and wire `DebugSession::run_shell(...)` with text and JSON reporting.
 - Tasks:
-  - [ ] Create `src/shell/` (one type per file, sparse `mod.rs`) and register `pub mod shell;` in `src/lib.rs`:
+  - [x] Create `src/shell/` (one type per file, sparse `mod.rs`) and register `pub mod shell;` in `src/lib.rs`:
     - `src/shell/error.rs`: `ShellError` (`thiserror`) with `Io`, `Timeout`, `Interrupted`, `NonZeroExit { exit_code, stderr }`, and `ChildError`.
     - `src/shell/shell_options.rs`: `ShellOptions` (`cwd`, `env`, `timeout`).
     - `src/shell/shell_result.rs`: `ShellResult` (`exit_code`, `stdout`, `stderr`, `duration_ms`).
     - `src/shell/runner.rs`: `run_shell_command(cmd, options, interrupted)` invoking `sh -c <cmd>` with piped stdout/stderr drained on background threads, `try_wait` polling with timeout and Ctrl-C kill/reap, and zero `unsafe`.
     - `src/shell/runner_test.rs`: unit tests for stdout/stderr capture, non-zero exit code, `cwd`, `env`, timeout kill, and interrupt flag cancellation.
-  - [ ] Extend `Reporter` (`src/report/reporter.rs`), `ReportEvent` (`src/report/report_event.rs`), `TextReporter`, and `JsonReporter` with shell execution reporting (`+++ SHELL <cmd>` / `+++ SHELL exit=<code> duration_ms=<ms>` in text; redacted `ReportEvent::Shell` in JSON).
-  - [ ] Add `EngineError::Shell(#[from] ShellError)` in `src/engine/error.rs` and `DebugSession::run_shell(&mut self, cmd, cwd, env, timeout_override, check)` in `src/engine/debug_session.rs` (resolving relative `cwd` against `self.script_dir`, defaulting timeout to `self.timeout`, redacting secrets in logs/errors, and returning `ShellError::NonZeroExit` when `check && exit_code != 0`).
-  - [ ] Update `is_infra_error` in `src/script/script_host.rs` so `ShellError::NonZeroExit` maps to exit code `1` (script error) while `Io`/`Timeout`/`Interrupted`/`ChildError` map to exit code `2` (infra error).
-  - [ ] Add unit tests in `src/report/text_reporter_test.rs`, `src/report/json_reporter_test.rs`, and `src/engine/debug_session_test.rs`.
+  - [x] Extend `Reporter` (`src/report/reporter.rs`), `ReportEvent` (`src/report/report_event.rs`), `TextReporter`, and `JsonReporter` with shell execution reporting (`+++ SHELL <cmd>` / `+++ SHELL exit=<code> duration_ms=<ms>` in text; redacted `ReportEvent::Shell` in JSON).
+  - [x] Add `EngineError::Shell(#[from] ShellError)` in `src/engine/error.rs` and `DebugSession::run_shell(&mut self, cmd, cwd, env, timeout_override, check)` in `src/engine/debug_session.rs` (resolving relative `cwd` against `self.script_dir`, defaulting timeout to `self.timeout`, redacting secrets in logs/errors, and returning `ShellError::NonZeroExit` when `check && exit_code != 0`).
+  - [x] Update `is_infra_error` in `src/script/script_host.rs` so `ShellError::NonZeroExit` maps to exit code `1` (script error) while `Io`/`Timeout`/`Interrupted`/`ChildError` map to exit code `2` (infra error).
+  - [x] Add unit tests in `src/report/text_reporter_test.rs`, `src/report/json_reporter_test.rs`, and `src/engine/debug_session_test.rs`.
 - Done when: `./scripts/lint.sh && ./scripts/test.sh` pass with all `src/shell/`, reporter, and engine unit tests green.
 
 ### Phase 4: Starlark `shell(...)` Builtin and End-to-End Tests [STATUS: TODO]

@@ -129,4 +129,16 @@ impl Reporter for JsonReporter {
             frames: frames.to_vec(),
         });
     }
+
+    fn on_shell_start(&mut self, _command: &str) {
+        // Emit a single `shell` event upon completion to avoid duplicate NDJSON entries.
+    }
+
+    fn on_shell_result(&mut self, command: &str, exit_code: i32, duration_ms: u64) {
+        self.emit_event(&ReportEvent::Shell {
+            command: command.to_owned(),
+            exit_code,
+            duration_ms,
+        });
+    }
 }

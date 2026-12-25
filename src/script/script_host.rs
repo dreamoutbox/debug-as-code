@@ -11,6 +11,7 @@ use crate::script::BackendKind;
 use crate::script::HostMode;
 use crate::script::RecordedAction;
 use crate::script::ScriptError;
+use crate::shell::ShellError;
 use crate::vars::VarStore;
 
 /// Mutable host state attached to `Evaluator::extra` during script evaluation.
@@ -159,15 +160,16 @@ impl ScriptHost {
 }
 
 fn is_infra_error(err: &EngineError) -> bool {
-    matches!(
-        err,
+    match err {
+        EngineError::Shell(shell_err) => !matches!(shell_err, ShellError::NonZeroExit { .. }),
         EngineError::Backend(_)
-            | EngineError::Dap(_)
-            | EngineError::Http(_)
-            | EngineError::Io(_)
-            | EngineError::NoActiveThread
-            | EngineError::NoStackFrame { .. }
-            | EngineError::BreakpointTimeout { .. }
-            | EngineError::Interrupted
-    )
+        | EngineError::Dap(_)
+        | EngineError::Http(_)
+        | EngineError::Io(_)
+        | EngineError::NoActiveThread
+        | EngineError::NoStackFrame { .. }
+        | EngineError::BreakpointTimeout { .. }
+        | EngineError::Interrupted => true,
+        _ => false,
+    }
 }

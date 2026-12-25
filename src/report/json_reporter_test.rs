@@ -66,6 +66,8 @@ fn emits_valid_ndjson_with_expected_tags_and_redacts_secrets() {
         "verify_user (src/main.rs:27)".to_owned(),
         "main (arg=top-secret)".to_owned(),
     ]);
+    reporter.on_shell_start("echo top-secret");
+    reporter.on_shell_result("echo top-secret", 3, 45);
     reporter.emit_event(&ReportEvent::Action {
         action: "curl([\"-u\", \"admin:top-secret\"])".to_owned(),
     });
@@ -113,6 +115,7 @@ fn emits_valid_ndjson_with_expected_tags_and_redacts_secrets() {
                 "main (arg=****)",
             ]
         }),
+        json!({"event": "shell", "command": "echo ****", "exit_code": 3, "duration_ms": 45}),
         json!({"event": "action", "action": "curl([\"-u\", \"admin:****\"])"}),
     ];
 

@@ -59,6 +59,8 @@ fn formats_all_events_and_redacts_secrets() {
         "verify_user (src/main.rs:27)".to_owned(),
         "main (token=top-secret)".to_owned(),
     ]);
+    reporter.on_shell_start("echo top-secret");
+    reporter.on_shell_result("echo top-secret", 0, 12);
     reporter.on_target_stop(StopOutcome::Graceful);
     reporter.on_target_stop(StopOutcome::ForceKilled);
     reporter.on_target_stop(StopOutcome::ForceKilledAfterTimeout);
@@ -86,6 +88,8 @@ token=****
 +++ STACK:
 +++   verify_user (src/main.rs:27)
 +++   main (token=****)
++++ SHELL echo ****
++++ SHELL exit=0 duration_ms=12
 +++ STOP_TARGET graceful
 +++ STOP_TARGET killed
 +++ STOP_TARGET killed (timeout)

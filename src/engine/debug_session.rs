@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::env;
 use std::fmt;
 use std::io;
@@ -35,6 +36,10 @@ use crate::script::BackendKind;
 use crate::script::BreakLocation;
 use crate::script::StepKind;
 use crate::script::TargetSpec;
+use crate::shell;
+use crate::shell::ShellError;
+use crate::shell::ShellOptions;
+use crate::shell::ShellResult;
 use crate::vars::Redactor;
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -452,6 +457,50 @@ impl DebugSession {
         }
     }
 
+    /// Runs a shell command synchronously, resolving relative `cwd` against `script_dir`.
+    ///
+    /// Returns [`ShellError::NonZeroExit`] when `check` is `true` and the command exits non-zero.
+    pub fn run_shell(
+        &mut self,
+        cmd: &str,
+        cwd: Option<&str>,
+        env: &BTreeMap<String, String>,
+        timeout_override: Option<Duration>,
+        check: bool,
+    ) -> Result<ShellResult, EngineError> {
+        let resolved_cwd = match cwd {
+            Some(raw) => rustc_info::resolve_path(&self.script_dir, raw),
+            None => self
+                .script_dir
+                .canonicalize()
+                .unwrap_or_else(|_| self.script_dir.clone()),
+        };
+        let options = ShellOptions {
+            cwd: resolved_cwd,
+            env: env.clone(),
+            timeout: timeout_override.unwrap_or(self.timeout),
+        };
+
+        self.reporter.on_shell_start(cmd);
+        let result =
+            shell::run_shell_command(cmd, &options, Some(&self.interrupted)).map_err(|err| {
+                match err {
+                    ShellError::Interrupted => EngineError::Interrupted,
+                    other => EngineError::Shell(redact_shell_error(&self.redactor, other)),
+                }
+            })?;
+        self.reporter
+            .on_shell_result(cmd, result.exit_code, result.duration_ms);
+
+        if check && result.exit_code != 0 {
+            return Err(EngineError::Shell(ShellError::NonZeroExit {
+                exit_code: result.exit_code,
+                stderr: self.redactor.redact(result.stderr.trim()),
+            }));
+        }
+        Ok(result)
+    }
+
     /// Emits a script `print()` line through the session reporter.
     pub fn print(&mut self, text: &str) {
         self.reporter.on_print(text);
@@ -684,6 +733,17 @@ fn redact_http_error(redactor: &Redactor, err: HttpError) -> HttpError {
             raw: redactor.redact(&raw),
         },
         HttpError::ChildError(message) => HttpError::ChildError(redactor.redact(&message)),
+        other => other,
+    }
+}
+
+fn redact_shell_error(redactor: &Redactor, err: ShellError) -> ShellError {
+    match err {
+        ShellError::NonZeroExit { exit_code, stderr } => ShellError::NonZeroExit {
+            exit_code,
+            stderr: redactor.redact(&stderr),
+        },
+        ShellError::ChildError(message) => ShellError::ChildError(redactor.redact(&message)),
         other => other,
     }
 }

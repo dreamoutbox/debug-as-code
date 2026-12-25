@@ -7,4 +7,5 @@ pub mod engine;
 pub mod http;
 pub mod report;
 pub mod script;
+pub mod shell;
 pub mod vars;

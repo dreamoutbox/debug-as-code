@@ -38,4 +38,10 @@ pub trait Reporter {
 
     /// Records a stack trace dump (for example during failure diagnostics).
     fn on_stack_trace(&mut self, frames: &[String]);
+
+    /// Records the start of a synchronous `shell(...)` command.
+    fn on_shell_start(&mut self, command: &str);
+
+    /// Records the completion metadata of a synchronous `shell(...)` command.
+    fn on_shell_result(&mut self, command: &str, exit_code: i32, duration_ms: u64);
 }

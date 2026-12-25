@@ -7,7 +7,7 @@ use crate::vars::Redactor;
 ///
 /// Every variant carries an `"event"` discriminator tag in `snake_case`:
 /// `target_start`, `target_stop`, `stop`, `show`, `locals`, `step`, `return_value`,
-/// `resume`, `print`, `info`, `error`, `stack_trace`, or `action` (used in `--check` mode).
+/// `resume`, `print`, `info`, `error`, `stack_trace`, `shell`, or `action` (used in `--check` mode).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum ReportEvent {
@@ -51,6 +51,11 @@ pub enum ReportEvent {
     },
     StackTrace {
         frames: Vec<String>,
+    },
+    Shell {
+        command: String,
+        exit_code: i32,
+        duration_ms: u64,
     },
     Action {
         action: String,
@@ -117,6 +122,15 @@ impl ReportEvent {
             },
             Self::StackTrace { frames } => Self::StackTrace {
                 frames: frames.iter().map(|frame| redactor.redact(frame)).collect(),
+            },
+            Self::Shell {
+                command,
+                exit_code,
+                duration_ms,
+            } => Self::Shell {
+                command: redactor.redact(command),
+                exit_code: *exit_code,
+                duration_ms: *duration_ms,
             },
             Self::Action { action } => Self::Action {
                 action: redactor.redact(action),

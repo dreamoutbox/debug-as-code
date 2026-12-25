@@ -103,4 +103,12 @@ impl Reporter for TextReporter {
             self.emit_log(&format!("  {frame}"));
         }
     }
+
+    fn on_shell_start(&mut self, command: &str) {
+        self.emit_log(&format!("SHELL {command}"));
+    }
+
+    fn on_shell_result(&mut self, _command: &str, exit_code: i32, duration_ms: u64) {
+        self.emit_log(&format!("SHELL exit={exit_code} duration_ms={duration_ms}"));
+    }
 }

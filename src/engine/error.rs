@@ -6,6 +6,7 @@ use thiserror::Error;
 use crate::backend::BackendError;
 use crate::dap::DapError;
 use crate::http::HttpError;
+use crate::shell::ShellError;
 
 /// Errors returned by the live debug session engine.
 #[derive(Debug, Error)]
@@ -21,6 +22,10 @@ pub enum EngineError {
     /// HTTP / `curl` execution error.
     #[error(transparent)]
     Http(#[from] HttpError),
+
+    /// Shell command execution error.
+    #[error(transparent)]
+    Shell(#[from] ShellError),
 
     /// Filesystem or process I/O error.
     #[error("engine I/O error: {0}")]
