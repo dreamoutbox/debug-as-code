@@ -8,6 +8,8 @@ use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
+use dbac::http::CurlBody;
+use dbac::http::CurlRequest;
 use dbac::script::BackendKind;
 use dbac::script::BreakLocation;
 use dbac::script::RecordedAction;
@@ -36,8 +38,12 @@ start()
 wait_http(BASE + "/health")
 sleep(250)
 
-login = curl(["-X", "POST", BASE + "/login", "-u", USER + ":" + PASS,
-              "-d", '{"remember": true}'])
+login = curl(
+    url = BASE + "/login",
+    method = "POST",
+    auth = USER + ":" + PASS,
+    body_json = {"remember": True},
+)
 
 stop = wait_break("src/auth.rs:42")
 print(stop.function, stop.file, stop.line)
@@ -61,7 +67,7 @@ expect(resp.status == 200, "login should succeed")
 expect("token" in resp.body)
 
 for i in range(2):
-    curl(["-X", "GET", BASE + "/ping/" + str(i)])
+    curl(url = BASE + "/ping/" + str(i), method = "GET")
     wait_break("src/auth.rs:42")
     show("attempts")
     resume()
@@ -116,17 +122,13 @@ fn full_example_script_records_expected_actions_in_order() {
         RecordedAction::Sleep {
             duration: Duration::from_millis(250),
         },
-        RecordedAction::Curl {
-            args: vec![
-                "-X".to_owned(),
-                "POST".to_owned(),
-                "http://localhost:8080/login".to_owned(),
-                "-u".to_owned(),
-                "admin:****".to_owned(),
-                "-d".to_owned(),
-                r#"{"remember": true}"#.to_owned(),
-            ],
-        },
+        RecordedAction::Curl(CurlRequest {
+            url: "http://localhost:8080/login".to_owned(),
+            method: "POST".to_owned(),
+            headers: BTreeMap::new(),
+            body: Some(CurlBody::Json(r#"{"remember":true}"#.to_owned())),
+            auth: Some("admin:****".to_owned()),
+        }),
         RecordedAction::WaitBreak {
             location: Some(BreakLocation::FileLine {
                 file: "src/auth.rs".to_owned(),
@@ -155,13 +157,13 @@ fn full_example_script_records_expected_actions_in_order() {
             condition: false,
             message: String::new(),
         },
-        RecordedAction::Curl {
-            args: vec![
-                "-X".to_owned(),
-                "GET".to_owned(),
-                "http://localhost:8080/ping/0".to_owned(),
-            ],
-        },
+        RecordedAction::Curl(CurlRequest {
+            url: "http://localhost:8080/ping/0".to_owned(),
+            method: "GET".to_owned(),
+            headers: BTreeMap::new(),
+            body: None,
+            auth: None,
+        }),
         RecordedAction::WaitBreak {
             location: Some(BreakLocation::FileLine {
                 file: "src/auth.rs".to_owned(),
@@ -173,13 +175,13 @@ fn full_example_script_records_expected_actions_in_order() {
             expr: "attempts".to_owned(),
         },
         RecordedAction::Resume,
-        RecordedAction::Curl {
-            args: vec![
-                "-X".to_owned(),
-                "GET".to_owned(),
-                "http://localhost:8080/ping/1".to_owned(),
-            ],
-        },
+        RecordedAction::Curl(CurlRequest {
+            url: "http://localhost:8080/ping/1".to_owned(),
+            method: "GET".to_owned(),
+            headers: BTreeMap::new(),
+            body: None,
+            auth: None,
+        }),
         RecordedAction::WaitBreak {
             location: Some(BreakLocation::FileLine {
                 file: "src/auth.rs".to_owned(),
@@ -286,13 +288,27 @@ fn unknown_backend_returns_error_even_with_override() {
 }
 
 #[test]
-fn empty_curl_args_returns_error() {
-    let err = check_script(Path::new("curl.dbac"), "curl([])\n")
-        .expect_err("curl([]) should fail validation");
-    assert!(
-        err.to_string().contains("must not be empty"),
-        "unexpected error for curl([]): {err}"
-    );
+fn structured_curl_validation_and_legacy_list_rejection() {
+    let cases = [
+        r#"curl([])"#,
+        r#"curl(["http://localhost:8080"])"#,
+        r#"curl("")"#,
+        r#"curl("http://localhost:8080", method = "")"#,
+        r#"curl("http://localhost:8080", auth = "")"#,
+        r#"curl("http://localhost:8080", headers = {"": "v"})"#,
+        r#"curl("http://localhost:8080", headers = {"X-Bad": "a\nb"})"#,
+        r#"curl("http://localhost:8080", files = [])"#,
+        r#"curl("http://localhost:8080", files = [""])"#,
+        r#"curl("http://localhost:8080", body_json = {"a": 1}, body_text = "hi")"#,
+        r#"curl("http://localhost:8080", body_json = {"a": 1}, files = ["a.txt"])"#,
+        r#"curl("http://localhost:8080", body_text = "hi", files = ["a.txt"])"#,
+    ];
+    for script in cases {
+        assert!(
+            check_script(Path::new("curl.dbac"), script).is_err(),
+            "expected validation error for {script}"
+        );
+    }
 }
 
 #[test]
@@ -323,7 +339,7 @@ expect(stop.file == "src/lib.rs", "stop.file mismatch")
 expect(stop.line == 9, "stop.line mismatch")
 expect(stop.function == "<stub>", "stop.function mismatch")
 
-resp = curl(["http://localhost:8080"]).wait()
+resp = curl("http://localhost:8080").wait()
 expect(resp.status == 200, "resp.status mismatch")
 expect(resp.body == "<stub:body>", "resp.body mismatch")
 expect(resp.duration_ms == 0, "resp.duration_ms mismatch")

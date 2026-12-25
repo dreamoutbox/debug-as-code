@@ -2,6 +2,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
+use crate::http::CurlBody;
+use crate::http::CurlRequest;
 use crate::script::BreakLocation;
 use crate::script::StepKind;
 use crate::script::TargetSpec;
@@ -44,9 +46,7 @@ pub enum RecordedAction {
     Step(StepKind),
     LastReturn,
     Resume,
-    Curl {
-        args: Vec<String>,
-    },
+    Curl(CurlRequest),
     WaitRequest {
         id: usize,
     },
@@ -119,7 +119,7 @@ impl fmt::Display for RecordedAction {
             Self::Step(kind) => write!(f, "{kind}()"),
             Self::LastReturn => f.write_str("last_return()"),
             Self::Resume => f.write_str("resume()"),
-            Self::Curl { args } => write!(f, "curl({args:?})"),
+            Self::Curl(request) => write_curl_action(f, request),
             Self::WaitRequest { id } => write!(f, "request[{id}].wait()"),
             Self::Shell {
                 cmd,
@@ -149,4 +149,21 @@ impl fmt::Display for RecordedAction {
             Self::Expect { condition, message } => write!(f, "expect({condition}, {message:?})"),
         }
     }
+}
+
+fn write_curl_action(f: &mut fmt::Formatter<'_>, request: &CurlRequest) -> fmt::Result {
+    write!(f, "curl(url={:?}, method={:?}", request.url, request.method)?;
+    if !request.headers.is_empty() {
+        write!(f, ", headers={:?}", request.headers)?;
+    }
+    if let Some(auth) = request.auth.as_deref() {
+        write!(f, ", auth={auth:?}")?;
+    }
+    match request.body.as_ref() {
+        Some(CurlBody::Json(json)) => write!(f, ", body_json={json}")?,
+        Some(CurlBody::Text(text)) => write!(f, ", body_text={text:?}")?,
+        Some(CurlBody::Files(files)) => write!(f, ", files={files:?}")?,
+        None => {}
+    }
+    f.write_str(")")
 }

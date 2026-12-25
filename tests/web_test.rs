@@ -30,7 +30,7 @@ breakpoint(function = "web_server::verify_login")
 start()
 wait_http(BASE + "/health")
 
-login = curl(["-X", "POST", BASE + "/login", "-u", USER + ":" + PASS])
+login = curl(url = BASE + "/login", method = "POST", auth = USER + ":" + PASS)
 
 hit = wait_break()
 show("username")

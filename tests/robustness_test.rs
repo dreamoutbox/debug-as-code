@@ -307,7 +307,7 @@ target({program:?}, args = ["--port", "{port}"], env = {{"EXPECTED_PASSWORD": PA
 breakpoint(function = "web_server::verify_login")
 start()
 wait_http("{base_url}/health")
-req = curl(["-X", "POST", "{base_url}/login", "-u", "admin:" + PASS])
+req = curl(url = "{base_url}/login", method = "POST", auth = "admin:" + PASS)
 hit = wait_break()
 show("username")
 print("using", PASS)
@@ -364,7 +364,7 @@ fn check_mode_json_format_emits_redacted_actions() {
     let script = r#"
 PASS = secret_env("API_PASSWORD")
 target("./app", timeout_ms = 5000)
-curl(["-u", "admin:" + PASS, "http://127.0.0.1:8080/login"])
+curl(url = "http://127.0.0.1:8080/login", auth = "admin:" + PASS)
 start()
 "#;
     fs::write(&script_path, script).expect("failed to write check json script");

@@ -94,23 +94,23 @@ frame-scoped locals/args inspection.
   - [x] Add integration test suite `tests/shell_test.rs` verifying stdout/stderr/exit_code/duration_ms, relative `cwd`, custom `env`, `check = True` exit code `1` vs `check = False` non-zero return, `timeout_ms` exit code `2`, `--format json` `shell` event, and `secret_env(...)` redaction across stdout/stderr/JSON.
 - Done when: `./scripts/lint.sh && ./scripts/test.sh` pass with all new `shell(...)` check-mode and live integration tests green.
 
-### Phase 5: Redesigned Structured `curl(...)` Builtin [STATUS: TODO]
+### Phase 5: Redesigned Structured `curl(...)` Builtin [STATUS: DONE]
 - Goal: Replace list-based `curl([...])` with structured `curl(url, method = "GET", headers = {}, body_json = None, body_text = None, files = None, auth = None)` returning an async `Request` handle, and migrate all in-repo scripts and tests.
 - Tasks:
-  - [ ] Add `CurlRequest` (and body enum, one type per file) in `src/http/curl_request.rs` and `src/http/curl_body.rs` (re-exported in `src/http/mod.rs`) with `to_curl_args(&self, script_dir: &Path) -> Vec<String>`:
+  - [x] Add `CurlRequest` (and body enum, one type per file) in `src/http/curl_request.rs` and `src/http/curl_body.rs` (re-exported in `src/http/mod.rs`) with `to_curl_args(&self, script_dir: &Path) -> Vec<String>`:
     - `-X <method>` (default `"GET"`), `-H "<k>: <v>"` for each header, optional `-u <auth>`.
     - `CurlBody::Json(String)`: auto-add `-H "Content-Type: application/json"` unless a `Content-Type` header (case-insensitive) is already present, plus `--data-raw <json>`.
     - `CurlBody::Text(String)`: `--data-raw <text>` (literal, safe for leading `@`).
     - `CurlBody::Files(Vec<String>)`: bare path entries map to `-F "file<N>=@<resolved_path>"` (1-indexed); entries containing `=` resolve the path after `=@` against `script_dir` (preserving optional curl `;type=` / `;filename=` suffixes) and pass `-F <entry>`.
     - Append `url` as the target argument.
-  - [ ] Add unit tests in `src/http/curl_request_test.rs` covering default GET, headers, JSON auto Content-Type and override, literal text with leading `@`, bare + named `files` path resolution, and `auth`.
-  - [ ] Update `DebugSession::spawn_curl` in `src/engine/debug_session.rs` to accept `&CurlRequest`, resolve args against `self.script_dir`, and emit redacted `+++ CURL ...` log lines.
-  - [ ] Update `src/script/builtins/http_builtins.rs` and `RecordedAction::Curl` in `src/script/recorded_action.rs`:
+  - [x] Add unit tests in `src/http/curl_request_test.rs` covering default GET, headers, JSON auto Content-Type and override, literal text with leading `@`, bare + named `files` path resolution, and `auth`.
+  - [x] Update `DebugSession::spawn_curl` in `src/engine/debug_session.rs` to accept `&CurlRequest`, resolve args against `self.script_dir`, and emit redacted `+++ CURL ...` log lines.
+  - [x] Update `src/script/builtins/http_builtins.rs` and `RecordedAction::Curl` in `src/script/recorded_action.rs`:
     - Expose `curl(url, method = "GET", headers = {}, body_json = None, body_text = None, files = None, auth = None) -> Request`.
     - Serialize Starlark `body_json` values to JSON strings (rejecting non-JSON-serializable values clearly).
     - Enforce validation: non-empty `url`/`method`/`auth`, non-empty `files` list, no CR/LF in header names/values, and mutual exclusivity across `body_json`, `body_text`, and `files`.
-  - [ ] Migrate all existing `curl([...])` calls in `examples/web_server/dbacs/*.dbac`, `tests/script_test.rs`, `tests/vars_test.rs`, `tests/web_test.rs`, `tests/lifecycle_test.rs`, `tests/robustness_test.rs`, and `src/report/json_reporter_test.rs` to the new structured signature.
-  - [ ] Add integration tests in `tests/curl_test.rs` (against an in-process local `TcpListener` HTTP echo server) verifying `method`, `headers`, `body_json`, `body_text`, multipart `files` (bare and `name=@path`), `auth` with `secret_env` redaction, mutual-exclusivity errors, and rejection of legacy list-arg `curl([...])`.
+  - [x] Migrate all existing `curl([...])` calls in `examples/web_server/dbacs/*.dbac`, `tests/script_test.rs`, `tests/vars_test.rs`, `tests/web_test.rs`, `tests/lifecycle_test.rs`, `tests/robustness_test.rs`, and `src/report/json_reporter_test.rs` to the new structured signature.
+  - [x] Add integration tests in `tests/curl_test.rs` (against an in-process local `TcpListener` HTTP echo server) verifying `method`, `headers`, `body_json`, `body_text`, multipart `files` (bare and `name=@path`), `auth` with `secret_env` redaction, mutual-exclusivity errors, and rejection of legacy list-arg `curl([...])`.
 - Done when: `./scripts/fixtures-build.sh && ./scripts/lint.sh && ./scripts/test.sh` pass with all migrated examples/tests and new structured `curl(...)` tests green.
 
 ### Phase 6: Stack Frame Engine, Backend Hooks, and Reporting [STATUS: DONE]

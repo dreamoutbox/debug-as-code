@@ -74,7 +74,9 @@ fn emits_valid_ndjson_with_expected_tags_and_redacts_secrets() {
     reporter.on_shell_start("echo top-secret");
     reporter.on_shell_result("echo top-secret", 3, 45);
     reporter.emit_event(&ReportEvent::Action {
-        action: "curl([\"-u\", \"admin:top-secret\"])".to_owned(),
+        action:
+            "curl(url=\"http://127.0.0.1:8080/login\", method=\"POST\", auth=\"admin:top-secret\")"
+                .to_owned(),
     });
 
     let output = buffer.contents();
@@ -129,7 +131,7 @@ fn emits_valid_ndjson_with_expected_tags_and_redacts_secrets() {
             ]
         }),
         json!({"event": "shell", "command": "echo ****", "exit_code": 3, "duration_ms": 45}),
-        json!({"event": "action", "action": "curl([\"-u\", \"admin:****\"])"}),
+        json!({"event": "action", "action": "curl(url=\"http://127.0.0.1:8080/login\", method=\"POST\", auth=\"admin:****\")"}),
     ];
 
     assert_eq!(events, expected);

@@ -81,7 +81,7 @@ USER = "admin"
 PASS = secret_env("API_PASSWORD")
 print(PASS)
 print(USER + ":" + PASS)
-curl(["-u", USER + ":" + PASS, "http://localhost:8080/login"])
+curl(url = "http://localhost:8080/login", auth = USER + ":" + PASS)
 "#;
     let output = eval_with_vars(Path::new("mask.dbac"), script, vars, None)
         .expect("script with set secret should evaluate");
@@ -95,7 +95,7 @@ curl(["-u", USER + ":" + PASS, "http://localhost:8080/login"])
     }
 
     let saw_real_curl_arg = output.actions.iter().any(|action| match action {
-        RecordedAction::Curl { args } => args.iter().any(|arg| arg == "admin:hunter2-pw"),
+        RecordedAction::Curl(req) => req.auth.as_deref() == Some("admin:hunter2-pw"),
         _ => false,
     });
     assert!(
@@ -141,7 +141,7 @@ fn cli_check_masks_secret_env_in_stdout_and_stderr() {
     let script = r#"
 PASS = secret_env("MY_SECRET")
 print(PASS)
-curl(["-u", "admin:" + PASS, "http://localhost:8080/login"])
+curl(url = "http://localhost:8080/login", auth = "admin:" + PASS)
 "#;
     fs::write(&script_path, script).expect("failed to write temp script");
 

@@ -30,6 +30,7 @@ use crate::engine::FrameInfo;
 use crate::engine::StopInfo;
 use crate::http;
 use crate::http::CurlHandle;
+use crate::http::CurlRequest;
 use crate::http::CurlResponse;
 use crate::http::HttpError;
 use crate::report::Reporter;
@@ -478,10 +479,14 @@ impl DebugSession {
     }
 
     /// Spawns a background `curl` request, tracks it for shutdown cleanup, and logs a redacted summary.
-    pub fn spawn_curl(&mut self, args: &[String]) -> Result<(CurlHandle, Duration), EngineError> {
+    pub fn spawn_curl(
+        &mut self,
+        request: &CurlRequest,
+    ) -> Result<(CurlHandle, Duration), EngineError> {
+        let args = request.to_curl_args(&self.script_dir);
         let masked_args = self.redactor.redact(&args.join(" "));
         self.reporter.on_info(&format!("CURL {masked_args}"));
-        let handle = CurlHandle::spawn(args)
+        let handle = CurlHandle::spawn(&args)
             .map_err(|err| EngineError::Http(redact_http_error(&self.redactor, err)))?;
         // Cloning the handle shares the underlying Arc so shutdown can kill pending requests.
         self.curl_handles.push(handle.clone());
