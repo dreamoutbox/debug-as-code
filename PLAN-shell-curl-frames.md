@@ -124,18 +124,18 @@ frame-scoped locals/args inspection.
   - [x] Extend `Reporter`, `ReportEvent`, `TextReporter`, and `JsonReporter` with `on_frame_select` (`+++ FRAME #<index> <file>:<line> <function>` / `{"event": "frame", ...}`) and `on_args` (`+++ ARGS:` / `{"event": "args", "variables": [...]}`), and add unit tests in `text_reporter_test.rs`, `json_reporter_test.rs`, and `debug_session_test.rs`.
 - Done when: `./scripts/lint.sh && ./scripts/test.sh` pass with all backend, engine, and reporter stack-frame unit tests green.
 
-### Phase 7: Stack Frame Starlark Builtins and Live Dual-Backend Tests [STATUS: TODO]
+### Phase 7: Stack Frame Starlark Builtins and Live Dual-Backend Tests [STATUS: DONE]
 - Goal: Expose `Frame`, `stack()`, `show_stack()`, `select_frame()`, `locals()`, `args()`, and `show_args()` in Starlark and verify caller-frame inspection end-to-end on both LLDB and GDB.
 - Tasks:
-  - [ ] Add `FrameValue` in `src/script/values/frame_value.rs` (re-exported in `src/script/values/mod.rs`) exposing `.index` (`int`), `.function` (`str`), `.file` (`str`), `.line` (`int`), and `.column` (`int`).
-  - [ ] Add `RecordedAction` variants (`Stack`, `ShowStack`, `SelectFrame`, `Locals`, `Args`, `ShowArgs`) in `src/script/recorded_action.rs`.
-  - [ ] Add `src/script/builtins/frame_builtins.rs` (registered in `src/script/builtins/mod.rs` and `src/script/evaluate.rs`):
+  - [x] Add `FrameValue` in `src/script/values/frame_value.rs` (re-exported in `src/script/values/mod.rs`) exposing `.index` (`int`), `.function` (`str`), `.file` (`str`), `.line` (`int`), and `.column` (`int`).
+  - [x] Add `RecordedAction` variants (`Stack`, `ShowStack`, `SelectFrame`, `Locals`, `Args`, `ShowArgs`) in `src/script/recorded_action.rs`.
+  - [x] Add `src/script/builtins/frame_builtins.rs` (registered in `src/script/builtins/mod.rs` and `src/script/evaluate.rs`):
     - `stack(limit = None) -> list[Frame]` (validates positive `limit` when set; returns a deterministic stub frame list in check mode).
     - `show_stack(limit = None) -> None`.
     - `select_frame(frame) -> Frame` (accepts non-negative `int` index or a `Frame` value; rejects negative ints and other types).
     - `locals() -> dict[str, str]`, `args() -> dict[str, str]`, and `show_args() -> None` (all operating on the currently selected frame; returning stub `{}` in check mode).
-  - [ ] Add check-mode tests in `tests/script_test.rs` covering all stack-frame builtins, `Frame` stub attributes, `select_frame` with both `int` and `Frame`, and invalid arguments.
-  - [ ] Add live integration test suite `tests/stack_frame_test.rs` running on both `--backend lldb` and `--backend gdb` against `examples/cli_simple` (stopped in `compute_score`):
+  - [x] Add check-mode tests in `tests/script_test.rs` covering all stack-frame builtins, `Frame` stub attributes, `select_frame` with both `int` and `Frame`, and invalid arguments.
+  - [x] Add live integration test suite `tests/stack_frame_test.rs` running on both `--backend lldb` and `--backend gdb` against `examples/cli_simple` (stopped in `compute_score`):
     - Verify `stack()` order (`compute_score` -> `verify_user` -> `main`) and `show_stack()` output.
     - Select caller frame `1` (`verify_user`) by index and by `Frame` object; verify `show()`, `value()`, `show_locals()`, `locals()`, `args()`, and `show_args()` inspect `verify_user` rather than `compute_score`.
     - Switch back to frame `0` (`compute_score`) and verify its args/locals; step out and confirm selected frame resets to frame `0`.

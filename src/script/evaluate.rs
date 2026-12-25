@@ -19,6 +19,7 @@ use crate::script::ScriptHost;
 use crate::script::builtins::register_breakpoint_builtins;
 use crate::script::builtins::register_env_builtins;
 use crate::script::builtins::register_expect_builtins;
+use crate::script::builtins::register_frame_builtins;
 use crate::script::builtins::register_http_builtins;
 use crate::script::builtins::register_inspect_builtins;
 use crate::script::builtins::register_shell_builtins;
@@ -181,6 +182,7 @@ fn build_stub_globals() -> Globals {
         .with(register_target_builtins)
         .with(register_breakpoint_builtins)
         .with(register_inspect_builtins)
+        .with(register_frame_builtins)
         .with(register_step_builtins)
         .with(register_http_builtins)
         .with(register_shell_builtins)

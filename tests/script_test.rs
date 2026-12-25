@@ -560,3 +560,65 @@ shell("env", cwd = "subdir", env = {"FOO": "bar"}, timeout_ms = 1500, check = Fa
         );
     }
 }
+
+#[test]
+fn stack_frame_builtins_validate_and_expose_stub_attributes() {
+    let script = r#"
+frames = stack()
+expect(len(frames) == 1, "stub stack should contain 1 frame")
+expect(frames[0].index == 0, "frame index mismatch")
+expect(frames[0].function == "<stub>", "frame function mismatch")
+expect(frames[0].file == "<stub>", "frame file mismatch")
+expect(frames[0].line == 0, "frame line mismatch")
+expect(frames[0].column == 0, "frame column mismatch")
+
+stack(limit = 5)
+show_stack()
+show_stack(limit = 3)
+
+sel_by_int = select_frame(1)
+expect(sel_by_int.index == 1, "select_frame(1) index mismatch")
+sel_by_frame = select_frame(frames[0])
+expect(sel_by_frame.index == 0, "select_frame(frame) index mismatch")
+
+loc = locals()
+expect(len(loc) == 0, "stub locals should be empty")
+arg = args()
+expect(len(arg) == 0, "stub args should be empty")
+show_args()
+"#;
+
+    let actions = check_script(Path::new("frames.dbac"), script)
+        .expect("stack frame script should pass check mode");
+
+    assert!(actions.contains(&RecordedAction::Stack { limit: None }));
+    assert!(actions.contains(&RecordedAction::Stack { limit: Some(5) }));
+    assert!(actions.contains(&RecordedAction::ShowStack { limit: None }));
+    assert!(actions.contains(&RecordedAction::ShowStack { limit: Some(3) }));
+    assert!(actions.contains(&RecordedAction::SelectFrame { index: 1 }));
+    assert!(actions.contains(&RecordedAction::SelectFrame { index: 0 }));
+    assert!(actions.contains(&RecordedAction::Locals));
+    assert!(actions.contains(&RecordedAction::Args));
+    assert!(actions.contains(&RecordedAction::ShowArgs));
+
+    for action in &actions {
+        if let RecordedAction::Expect { condition, message } = action {
+            assert!(condition, "stub expectation failed: {message}");
+        }
+    }
+
+    let invalid_cases = [
+        r#"stack(limit = 0)"#,
+        r#"stack(limit = -2)"#,
+        r#"show_stack(limit = 0)"#,
+        r#"show_stack(limit = -1)"#,
+        r#"select_frame(-1)"#,
+        r#"select_frame("bad")"#,
+    ];
+    for bad in invalid_cases {
+        assert!(
+            check_script(Path::new("frames_bad.dbac"), bad).is_err(),
+            "expected validation error for {bad}"
+        );
+    }
+}
